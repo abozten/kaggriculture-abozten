@@ -82,6 +82,21 @@ QUADRANT_RANGES = {
 
 SHED_ACCESS_TILES = [(4, 4), (5, 4), (4, 5), (5, 5)]
 
+# Designated coop cluster slots in NW quadrant immediately adjacent to the shed
+COOP_SLOTS = [(3, 4), (4, 3), (3, 3), (2, 4)]
+
+# Town shops demand profile
+SHOPS = {
+    "BAKERY": ["EGG", "WHEAT"],
+    "PIZZA_SHOP": ["MILK", "TOMATO", "WHEAT"],
+    "BRUNCH_SPOT": ["EGG", "WHEAT", "STRAWBERRY"],
+    "YARN_STORE": ["WOOL"],
+    "ICE_CREAM_SHOP": ["STRAWBERRY", "MILK", "WHEAT"],
+    "PET_CAFE": ["CARROT"],
+    "SMOOTHIE_SHOP": ["STRAWBERRY", "MILK"],
+    "FARMERS_MARKET": ["WHEAT", "CARROT", "TOMATO", "STRAWBERRY"],
+}
+
 def get_hire_cost(n_already_today: int, mult: int = 1) -> int:
     a, b = 1, 1
     for _ in range(n_already_today):
@@ -94,4 +109,3 @@ def get_quadrant(x: int, y: int, board_size: int = BOARD_SIZE) -> str:
 
 def is_shed_adjacent(x: int, y: int) -> bool:
     return (x, y) in SHED_ACCESS_TILES
-
