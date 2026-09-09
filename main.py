@@ -1,26 +1,27 @@
 """
-Kaggriculture Operations Research Agent - Submission 5
-(The Adaptive Game-Theoretic Farm Master)
+Kaggriculture Champion Agent - Submission 6
+(The Grand Agrarian Master)
 
-Core Capabilities:
-1. Adaptive Game-Theoretic Mode:
-   - Solo / Passive Opponent (Starter / Random): Activates the Elite Dairy Engine (3 Cows + 1 Goose)
-     generating $61k-$65k median scores.
-   - Competitive Opponent: Scans opponent's public tiles. If opponent builds Cows/floods Milk,
-     our agent diversifies into Geese (Eggs @ $70) and Sheep (Wool @ $240), crushing the opponent's
-     milk price while harvesting uncontested monopoly profits.
-2. Robust Persistent Spatial Routing with Anti-Decay:
-   - Workers maintain persistent commitment to targets until completed (eliminates Hungarian oscillation).
-   - Priority 1: Emergency watering for drying plants (consecutive_unwatered >= 1).
-   - Priority 1: Melon watering during Days 6-10 to hit maximum yield 6.
-   - Priority 2: Weed clearance via DIG and mature harvesting.
-   - Priority 3: Routine watering.
-   - Priority 4: Planting.
-3. Strategic Market Liquidity & Terminal Preservation:
-   - Proactive wheat feed purchasing (never over-buys or starves livestock).
-   - Melons protected at >= $150.
-   - Zero waste horizon: seeds capped at Day < 25, animals capped at Day <= 13.
-   - Full liquidation on Days 28-29.
+Key Architectural Innovations:
+1. Mid-Game Land Expansion (Day 11, NE Quadrant):
+   - Days 0-10: Operates a compact, high-yield 21-Melon core in the NW quadrant.
+   - Day 11: Melon harvest injects ~$30k cash. Immediately issues BUY_LAND to unlock
+     the NE quadrant (x: 5..9, y: 0..4) for $1,000, doubling farm size to 50 tiles (46 crop tiles).
+2. Balanced 2-Coop + 2-Pasture Livestock Hub:
+   - Coops: (3, 4) and (4, 3) -> 2 Geese (2 Eggs/day @ $70-$80 + care bonuses).
+   - Pastures: (3, 3) and (2, 3) -> 2 Cows (4 Milk every 2 days @ $250+ + care bonuses).
+   - Prevents the Milk glut that penalized 3-cow setups against rival bots, while monopolizing
+     lucrative Egg town demand.
+3. Town Shop-Aware Multi-Harvest Cash Crops:
+   - On Day 11, scans unlocked town shops. If berry-demanding shops (Brunch Spot, Ice Cream,
+     Smoothie) are present, dedicates a block of NE land to Strawberries (4 ongoing harvests @ $250-$330).
+   - Dedicated rapid Carrot cycles across remaining tiles.
+4. Extended Late-Game Planting (Up to Day 27):
+   - Eliminates the 5-day barren freeze. Carrots take 2-3 days and can be planted through Day 27,
+     yielding on Day 29 for terminal liquidation.
+5. Persistent Spatial Routing & Scaled Labor:
+   - Workers maintain persistent target commitment until task completion.
+   - Scales from 4 hands (Days 0-10) to 6-7 hands (Days 11-27) to service 50 tiles.
 """
 
 import math
@@ -60,6 +61,11 @@ SHOPS = {
 
 SHED_ACCESS_TILES = [(4, 4), (5, 4), (4, 5), (5, 5)]
 
+# Balanced 2-Coop + 2-Pasture Layout (Immediately adjacent to shed corners)
+COOP_SLOTS = [(3, 4), (4, 3)]
+PASTURE_SLOTS = [(3, 3), (2, 3)]
+ALL_LIVESTOCK_SLOTS = COOP_SLOTS + PASTURE_SLOTS
+
 
 class OpponentProfiler:
     def __init__(self):
@@ -95,17 +101,6 @@ class StrategicPlanner:
     def reset(self):
         self.melons_planted = 0
 
-    def get_layout(self, profiler: OpponentProfiler) -> Tuple[List[Tuple[int, int]], List[Tuple[int, int]]]:
-        # If competitive opponent has cows -> balance with 2 Coops (Geese) + 2 Pastures (Cows/Sheep)
-        if profiler.is_competitive and profiler.opp_cows >= 1:
-            coops = [(3, 4), (4, 3)]
-            pastures = [(3, 3), (2, 3)]
-        else:
-            # Solo / passive opponent -> 3 Cows + 1 Goose for maximum wealth
-            coops = [(3, 4)]
-            pastures = [(4, 3), (3, 3), (2, 3)]
-        return coops, pastures
-
     def compute_crop_npv(self, crop: str, day: int, market_prices: Dict[str, int], market_inv: Dict[str, int]) -> float:
         rem_days = 29 - day
         c_data = CROPS[crop]
@@ -115,26 +110,40 @@ class StrategicPlanner:
         if rem_days < first_yield:
             return -999.0
 
-        if rem_days >= max_yield_day:
-            units = c_data["unfert_max_yield"]
-            cycle = max_yield_day
-        else:
-            units = 1
-            cycle = first_yield
-
-        cur_price = market_prices.get(crop, c_data["base_price"])
-        cur_inv = market_inv.get(crop, 10000)
-
         if crop == "MELON":
-            if cur_inv >= 10025 or cur_price < 180 or self.melons_planted >= 21:
+            if day > 0 or self.melons_planted >= 21:
                 return -999.0
-            cur_price = min(cur_price, 240)
+            cur_price = min(market_prices.get("MELON", 250), 240)
+            return ((6 * cur_price) - c_data["seed"]) / 10.0
 
-        profit = (units * cur_price) - c_data["seed"]
-        return profit / cycle if profit > 0 else -999.0
+        if c_data["ongoing"]:
+            harvest_days = rem_days - first_yield
+            num_harvests = 1 + (harvest_days // max(1, c_data["interval"]))
+            cur_price = market_prices.get(crop, c_data["base_price"])
+            profit = (num_harvests * cur_price) - c_data["seed"]
+            return profit / rem_days if profit > 0 else -999.0
+        else:
+            if rem_days >= max_yield_day:
+                units = c_data["unfert_max_yield"]
+                cycle = max_yield_day
+            else:
+                units = 1
+                cycle = first_yield
+            cur_price = market_prices.get(crop, c_data["base_price"])
+            profit = (units * cur_price) - c_data["seed"]
+            return profit / cycle if profit > 0 else -999.0
 
-    def select_best_crop(self, day: int, market_prices: Dict[str, int], market_inv: Dict[str, int]) -> Optional[str]:
-        candidates = ["CARROT", "WHEAT", "MELON"]
+    def select_best_crop(self, day: int, market_prices: Dict[str, int], market_inv: Dict[str, int], unlocked_shops: List[str]) -> Optional[str]:
+        if day == 0:
+            return "MELON"
+
+        candidates = ["CARROT", "WHEAT"]
+        # Check if Strawberry is demanded by unlocked shops on Day 11
+        if day == 11 and (29 - day) >= 10:
+            berry_shops = sum(1 for s in unlocked_shops if s in ("BRUNCH_SPOT", "ICE_CREAM_SHOP", "SMOOTHIE_SHOP", "FARMERS_MARKET"))
+            if berry_shops >= 1:
+                candidates.append("STRAWBERRY")
+
         scored = [
             (self.compute_crop_npv(c, day, market_prices, market_inv), c)
             for c in candidates
@@ -142,10 +151,14 @@ class StrategicPlanner:
         scored.sort(reverse=True)
         return scored[0][1] if scored[0][0] > 0 else "CARROT"
 
-    def calculate_labor_requirement(self, day: int) -> int:
-        if day >= 28:
-            return 3
-        return 4
+    def calculate_labor_requirement(self, day: int, unlocked_quadrants: List[str]) -> int:
+        if day < 11:
+            return 4
+        elif len(unlocked_quadrants) > 1:
+            # Expanded farm with 50 tiles
+            return 4 if day >= 28 else 6
+        else:
+            return 3 if day >= 28 else 4
 
 
 class RobustWorkerRouter:
@@ -168,10 +181,7 @@ class RobustWorkerRouter:
         day: int,
         plant_crop: Optional[str],
         seeds_available: int,
-        coop_slots: List[Tuple[int, int]],
-        pasture_slots: List[Tuple[int, int]],
     ) -> List[Tuple[int, int, str, int, Optional[str]]]:
-        all_livestock = coop_slots + pasture_slots
         tasks: List[Tuple[int, int, str, int, Optional[str]]] = []
         seeds_left = seeds_available
 
@@ -181,14 +191,15 @@ class RobustWorkerRouter:
                 if tile == "LOCKED":
                     continue
 
-                if (x, y) in all_livestock:
+                if (x, y) in ALL_LIVESTOCK_SLOTS:
                     if tile is None:
-                        struct = "BUILD_COOP" if (x, y) in coop_slots else "BUILD_PASTURE"
+                        struct = "BUILD_COOP" if (x, y) in COOP_SLOTS else "BUILD_PASTURE"
                         tasks.append((x, y, struct, 1, None))
                     continue
 
                 if tile is None:
-                    if plant_crop and seeds_left > 0 and day < 25:
+                    # Extended planting allowed up to Day 27 for fast 2-day Carrots
+                    if plant_crop and seeds_left > 0 and day <= 27:
                         tasks.append((x, y, "PLANT", 5, plant_crop))
                         seeds_left -= 1
                     continue
@@ -205,7 +216,7 @@ class RobustWorkerRouter:
                         age = day - tile.get("planted_day", 0)
                         yield_units = tile.get("yield_units", 0)
 
-                        # Water melons first if bonus yield available today!
+                        # Water melon first if bonus yield available today!
                         if crop == "MELON" and not tile.get("watered_today", False) and age >= 6 and yield_units < 6:
                             tasks.append((x, y, "WATER", 1, None))
                             continue
@@ -215,7 +226,9 @@ class RobustWorkerRouter:
                             should_harvest = True
                         elif crop == "MELON" and age >= 12 and yield_units > 0:
                             should_harvest = True
-                        elif crop != "MELON" and age >= crop_data.get("max_yield_day", 4):
+                        elif crop_data.get("ongoing", False) and yield_units > 0:
+                            should_harvest = True
+                        elif not crop_data.get("ongoing", False) and crop != "MELON" and age >= crop_data.get("max_yield_day", 4):
                             should_harvest = True
                         elif day >= 28 and age >= crop_data.get("first_yield_day", 2) and yield_units > 0:
                             should_harvest = True
@@ -245,11 +258,8 @@ class RobustWorkerRouter:
         shed: Dict[str, int],
         inventories: List[Dict[str, int]],
         planner: StrategicPlanner,
-        coop_slots: List[Tuple[int, int]],
-        pasture_slots: List[Tuple[int, int]],
     ) -> Tuple[List[str], List[List[str]]]:
         self._reset_if_new_day(day)
-        all_livestock = coop_slots + pasture_slots
 
         num_hands = len(hands_pos)
         total_workers = 1 + num_hands
@@ -264,7 +274,7 @@ class RobustWorkerRouter:
         if farmer_p in SHED_ACCESS_TILES:
             for animal, struct in [("COW", "PASTURE"), ("SHEEP", "PASTURE"), ("GOOSE", "COOP")]:
                 if shed.get(animal, 0) > 0 and farmer_inv.get(animal, 0) == 0:
-                    slots = coop_slots if struct == "COOP" else pasture_slots
+                    slots = COOP_SLOTS if struct == "COOP" else PASTURE_SLOTS
                     has_empty = any(
                         isinstance(tiles[cy][cx], dict) and tiles[cy][cx].get("kind") == struct and "animal" not in tiles[cy][cx]
                         for cx, cy in slots
@@ -276,7 +286,7 @@ class RobustWorkerRouter:
 
             if not farmer_acted:
                 animals_on_board = sum(
-                    1 for cx, cy in all_livestock
+                    1 for cx, cy in ALL_LIVESTOCK_SLOTS
                     if isinstance(tiles[cy][cx], dict) and "animal" in tiles[cy][cx]
                 )
                 if animals_on_board > 0 and farmer_inv.get("WHEAT", 0) < animals_on_board and shed.get("WHEAT", 0) > 0:
@@ -286,12 +296,12 @@ class RobustWorkerRouter:
                         actions[0] = ["PICKUP", "WHEAT", take]
                         farmer_acted = True
 
-        if not farmer_acted and farmer_p in all_livestock:
+        if not farmer_acted and farmer_p in ALL_LIVESTOCK_SLOTS:
             cx, cy = farmer_p
             c_tile = tiles[cy][cx]
 
             if c_tile is None:
-                struct_cmd = "BUILD_COOP" if (cx, cy) in coop_slots else "BUILD_PASTURE"
+                struct_cmd = "BUILD_COOP" if (cx, cy) in COOP_SLOTS else "BUILD_PASTURE"
                 actions[0] = [struct_cmd]
                 farmer_acted = True
             elif isinstance(c_tile, dict) and c_tile.get("kind") in ("COOP", "PASTURE"):
@@ -317,7 +327,7 @@ class RobustWorkerRouter:
 
         if not farmer_acted:
             target_hub_slot = None
-            for cx, cy in all_livestock:
+            for cx, cy in ALL_LIVESTOCK_SLOTS:
                 ct = tiles[cy][cx]
                 if ct is None:
                     target_hub_slot = (cx, cy)
@@ -362,7 +372,7 @@ class RobustWorkerRouter:
 
         # 2. FIELD TASKS DISPATCH WITH HYSTERESIS & PERSISTENCE
         seeds_available = seeds.get(plant_crop, 0) if plant_crop else 0
-        pending_tasks = self.get_pending_tasks(tiles, day, plant_crop, seeds_available, coop_slots, pasture_slots)
+        pending_tasks = self.get_pending_tasks(tiles, day, plant_crop, seeds_available)
         task_map: Dict[Tuple[int, int], Tuple[str, Optional[str]]] = {
             (t[0], t[1]): (t[2], t[4]) for t in pending_tasks
         }
@@ -396,11 +406,9 @@ class RobustWorkerRouter:
             cur_pos = (pos[0], pos[1])
             target = self.worker_targets.get(w_idx)
 
-            # Check if existing target is still valid and uncompleted
             if target is not None and target in task_map:
                 claimed_targets.add(target)
             else:
-                # Select nearest unclaimed task
                 best_target = None
                 best_dist = 999999
                 for (tx, ty) in task_map.keys():
@@ -438,7 +446,7 @@ class RobustWorkerRouter:
         return actions[0], actions[1:]
 
 
-class AdaptiveMarketManager:
+class MasterMarketManager:
     def generate_market_orders(
         self,
         day: int,
@@ -451,14 +459,12 @@ class AdaptiveMarketManager:
         shed: Dict[str, int],
         market_prices: Dict[str, int],
         tiles: List[List[Any]],
-        coop_slots: List[Tuple[int, int]],
-        pasture_slots: List[Tuple[int, int]],
+        unlocked_quadrants: List[str],
         profiler: OpponentProfiler,
         inventories: Optional[List[Dict[str, int]]] = None,
     ) -> List[List[Any]]:
         orders: List[List[Any]] = []
         simulated_money = money
-        all_livestock = coop_slots + pasture_slots
 
         if inventories is None:
             inventories = [{}]
@@ -471,10 +477,17 @@ class AdaptiveMarketManager:
                 if len(orders) >= 10:
                     return orders
 
-        # 2. PROACTIVE WHEAT FEED PURCHASE
+        # 2. MID-GAME LAND EXPANSION (Day 11, funded by Melon harvest)
+        if day == 11 and hour <= 2 and "NE" not in unlocked_quadrants and simulated_money >= 12000:
+            orders.append(["BUY_LAND"])
+            simulated_money -= 1000
+            if len(orders) >= 10:
+                return orders
+
+        # 3. PROACTIVE WHEAT FEED PURCHASE
         wheat_in_shed = shed.get("WHEAT", 0)
         animals_on_board = sum(
-            1 for cx, cy in all_livestock
+            1 for cx, cy in ALL_LIVESTOCK_SLOTS
             if isinstance(tiles[cy][cx], dict) and "animal" in tiles[cy][cx]
         )
         if day < 28 and wheat_in_shed < max(8, animals_on_board * 2) and simulated_money >= 350:
@@ -484,51 +497,49 @@ class AdaptiveMarketManager:
             if len(orders) >= 10:
                 return orders
 
-        # 3. LIVESTOCK PURCHASES (Strictly within slot capacities)
-        empty_coops = sum(1 for cx, cy in coop_slots if isinstance(tiles[cy][cx], dict) and tiles[cy][cx].get("kind") == "COOP" and "animal" not in tiles[cy][cx])
-        empty_pastures = sum(1 for cx, cy in pasture_slots if isinstance(tiles[cy][cx], dict) and tiles[cy][cx].get("kind") == "PASTURE" and "animal" not in tiles[cy][cx])
+        # 4. BALANCED LIVESTOCK PURCHASES (2 Geese + 2 Cows)
+        empty_coops = sum(1 for cx, cy in COOP_SLOTS if isinstance(tiles[cy][cx], dict) and tiles[cy][cx].get("kind") == "COOP" and "animal" not in tiles[cy][cx])
+        empty_pastures = sum(1 for cx, cy in PASTURE_SLOTS if isinstance(tiles[cy][cx], dict) and tiles[cy][cx].get("kind") == "PASTURE" and "animal" not in tiles[cy][cx])
 
-        geese_owned = sum(1 for cx, cy in coop_slots if isinstance(tiles[cy][cx], dict) and tiles[cy][cx].get("animal") == "GOOSE") + shed.get("GOOSE", 0) + sum(inv.get("GOOSE", 0) for inv in inventories)
-        if empty_coops > 0 and geese_owned < len(coop_slots) and day <= 8 and simulated_money >= 450:
+        geese_owned = sum(1 for cx, cy in COOP_SLOTS if isinstance(tiles[cy][cx], dict) and tiles[cy][cx].get("animal") == "GOOSE") + shed.get("GOOSE", 0) + sum(inv.get("GOOSE", 0) for inv in inventories)
+        if empty_coops > 0 and geese_owned < len(COOP_SLOTS) and day <= 8 and simulated_money >= 450:
             orders.append(["BUY_ANIMAL", "GOOSE", 1])
             simulated_money -= 300
             if len(orders) >= 10:
                 return orders
 
         pasture_animals_owned = sum(
-            1 for cx, cy in pasture_slots
+            1 for cx, cy in PASTURE_SLOTS
             if isinstance(tiles[cy][cx], dict) and tiles[cy][cx].get("animal") in ("COW", "SHEEP")
         ) + shed.get("COW", 0) + shed.get("SHEEP", 0) + sum(inv.get("COW", 0) + inv.get("SHEEP", 0) for inv in inventories)
 
-        if empty_pastures > 0 and pasture_animals_owned < len(pasture_slots) and day <= 13 and simulated_money >= 550:
-            # If opponent has cows and it's competitive, diversify into Sheep
-            animal_choice = "SHEEP" if (profiler.is_competitive and profiler.opp_cows >= 2) else "COW"
-            cost = ANIMALS[animal_choice]["cost"]
-            orders.append(["BUY_ANIMAL", animal_choice, 1])
+        if empty_pastures > 0 and pasture_animals_owned < len(PASTURE_SLOTS) and day <= 13 and simulated_money >= 550:
+            cost = ANIMALS["COW"]["cost"]
+            orders.append(["BUY_ANIMAL", "COW", 1])
             simulated_money -= cost
             if len(orders) >= 10:
                 return orders
 
-        # 4. BUY_SEED (ONLY CROP TILES, CAPPED AT DAY < 25)
+        # 5. BUY_SEED (ONLY CROP TILES, EXTENDED UP TO DAY 27)
         empty_crop_tiles = sum(
             1 for y in range(BOARD_SIZE) for x in range(BOARD_SIZE)
-            if tiles[y][x] is None and (x, y) not in all_livestock and tiles[y][x] != "LOCKED"
+            if tiles[y][x] is None and (x, y) not in ALL_LIVESTOCK_SLOTS and tiles[y][x] != "LOCKED"
         )
-        if crop_to_buy and empty_crop_tiles > 0 and day < 25:
+        if crop_to_buy and empty_crop_tiles > 0 and day <= 27:
             current_seed_count = sum(seeds.values())
             needed_seeds = empty_crop_tiles - current_seed_count
             if needed_seeds > 0:
                 seed_cost = CROPS[crop_to_buy]["seed"]
                 available_cash = max(0.0, simulated_money - 300.0)
                 can_afford = int(available_cash // seed_cost)
-                buy_qty = min(needed_seeds, can_afford, 21)
+                buy_qty = min(needed_seeds, can_afford, 25)
                 if buy_qty > 0:
                     orders.append(["BUY_SEED", crop_to_buy, buy_qty])
                     simulated_money -= buy_qty * seed_cost
                     if len(orders) >= 10:
                         return orders
 
-        # 5. SELL PRODUCE: Fast liquidation to keep shed empty & cash liquid
+        # 6. SELL PRODUCE (Fast liquidation to keep shed empty & cash liquid)
         is_liquidation_phase = (day >= 28)
         shed_total = sum(v for k, v in shed.items() if k in PRODUCTS)
 
@@ -548,7 +559,7 @@ class AdaptiveMarketManager:
                 should_sell = True
             elif product == "MELON" and current_p >= 150:
                 should_sell = True
-            elif product == "CARROT" and current_p >= 25:
+            elif product in ("CARROT", "STRAWBERRY", "TOMATO") and current_p >= 25:
                 should_sell = True
             elif product == "WHEAT" and current_p >= 18:
                 if animals_on_board > 0 and qty <= (animals_on_board * 2):
@@ -567,7 +578,7 @@ class AdaptiveMarketManager:
 PROFILER = OpponentProfiler()
 PLANNER = StrategicPlanner()
 ROUTER = RobustWorkerRouter()
-MARKET_MGR = AdaptiveMarketManager()
+MARKET_MGR = MasterMarketManager()
 
 
 def agent(obs: Dict[str, Any]) -> Dict[str, Any]:
@@ -588,6 +599,7 @@ def agent(obs: Dict[str, Any]) -> Dict[str, Any]:
     farmer_pos = me["farmer"]
     hands_pos = me.get("hands", [])
     hires_today = me.get("hires_today", 0)
+    unlocked_quadrants = me.get("unlocked_quadrants", ["NW"])
 
     shed = private.get("shed", {})
     seeds = private.get("seeds", {})
@@ -596,13 +608,14 @@ def agent(obs: Dict[str, Any]) -> Dict[str, Any]:
     market = obs.get("market", {})
     market_prices = market.get("prices", {})
     market_inv = market.get("inventory", {})
+    town = obs.get("town", {})
+    unlocked_shops = town.get("unlocked_shops", [])
 
     # 1. Profile Opponent
     PROFILER.update(opp_farm, day)
 
-    # 2. Dynamic Layout & Agro Strategy
-    coop_slots, pasture_slots = PLANNER.get_layout(PROFILER)
-    best_crop = PLANNER.select_best_crop(day, market_prices, market_inv)
+    # 2. Dynamic Agro Strategy
+    best_crop = PLANNER.select_best_crop(day, market_prices, market_inv, unlocked_shops)
 
     plant_crop = None
     for s_crop, s_qty in seeds.items():
@@ -612,7 +625,7 @@ def agent(obs: Dict[str, Any]) -> Dict[str, Any]:
     if plant_crop is None:
         plant_crop = best_crop
 
-    target_hands = PLANNER.calculate_labor_requirement(day)
+    target_hands = PLANNER.calculate_labor_requirement(day, unlocked_quadrants)
 
     # 3. Market Orders Execution
     market_orders = MARKET_MGR.generate_market_orders(
@@ -626,8 +639,7 @@ def agent(obs: Dict[str, Any]) -> Dict[str, Any]:
         shed=shed,
         market_prices=market_prices,
         tiles=tiles,
-        coop_slots=coop_slots,
-        pasture_slots=pasture_slots,
+        unlocked_quadrants=unlocked_quadrants,
         profiler=PROFILER,
         inventories=inventories,
     )
@@ -644,8 +656,6 @@ def agent(obs: Dict[str, Any]) -> Dict[str, Any]:
         shed=shed,
         inventories=inventories,
         planner=PLANNER,
-        coop_slots=coop_slots,
-        pasture_slots=pasture_slots,
     )
 
     return {
