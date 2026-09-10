@@ -3,3 +3,7 @@
 *tar.gz
 /kaggle_logs
 *actions.json
+
+# Secrets: KAGGLE_API_TOKEN lives here.
+.env
+.env.*
