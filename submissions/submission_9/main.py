@@ -21,7 +21,37 @@ import importlib.util
 import sys
 from pathlib import Path
 
-_HERE = Path(__file__).resolve().parent
+_SIBLINGS = ("v31_core.py", "market_overlay.py")
+
+
+def _agent_dir():
+    """Locate this agent's own directory without relying on ``__file__``.
+
+    The competition runner loads an agent with ``exec(compile(src), {})``, so
+    ``__file__`` is simply not defined -- reading it raises NameError before the
+    agent exists at all. ``co_filename`` carries the compiled path instead, but
+    degrades to ``"<string>"`` when the runner compiles without one. So try each
+    mechanism in turn and accept the first directory that actually holds the
+    sibling modules, rather than trusting any one of them.
+    """
+    candidates = []
+    if "__file__" in globals():
+        candidates.append(Path(globals()["__file__"]).resolve().parent)
+    compiled = Path(_agent_dir.__code__.co_filename)
+    if compiled.suffix == ".py":
+        candidates.append(compiled.resolve().parent)
+    candidates.append(Path.cwd())
+    candidates.extend(Path(entry) for entry in sys.path if entry)
+    for candidate in candidates:
+        try:
+            if all((candidate / name).is_file() for name in _SIBLINGS):
+                return candidate
+        except OSError:
+            continue
+    raise ImportError("cannot locate %s next to the agent" % ", ".join(_SIBLINGS))
+
+
+_HERE = _agent_dir()
 
 
 def _load_sibling(filename):

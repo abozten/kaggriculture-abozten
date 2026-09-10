@@ -143,8 +143,61 @@ def harden():
     print("   degrades to the chassis route exactly: %s" % (got == want))
 
 
+def validate():
+    """Load the packaged archive the way the competition runner does.
+
+    The runner does not import an agent, it runs `exec(compile(src), {})` in an
+    empty namespace and takes the last callable. That namespace has no
+    `__file__`, so any module-level use of it fails the submission before a
+    single step is played -- which is exactly how the first cut of this agent
+    failed validation. Extract the real archive into a clean directory and load
+    it from there, with and without a known path.
+    """
+    import shutil
+    import tarfile
+    import tempfile
+
+    from kaggle_environments.agent import get_last_callable
+    from kaggle_environments.utils import read_file
+
+    archive = os.path.join(ROOT, "submissions", "submission_9", "submission.tar.gz")
+    workdir = tempfile.mkdtemp(prefix="kg_validate_")
+    cwd = os.getcwd()
+    try:
+        with tarfile.open(archive) as tar:
+            members = tar.getnames()
+            tar.extractall(workdir)
+        os.chdir(workdir)
+        print("  archive members: %s" % members)
+        source = read_file("main.py")
+        for label, path in (("path given", os.path.join(workdir, "main.py")), ("path=None", None)):
+            fn = get_last_callable(source, path=path)
+            print("  loads with %-10s -> last callable is %r" % (label, fn.__name__))
+            if fn.__name__ != "agent":
+                raise SystemExit("runner would pick %r, not agent" % fn.__name__)
+
+        fn = get_last_callable(source, path=os.path.join(workdir, "main.py"))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            from kaggle_environments import make
+
+            env = make("kaggriculture", configuration={"episodeSteps": 720, "seed": 700}, debug=True)
+            env.run([fn, fn])
+        farms = env.steps[-1][0].observation.farms
+        bad = {s[0].status for s in env.steps} - {"ACTIVE", "DONE", "INACTIVE"}
+        print("  self-play from the archive: $%s vs $%s (tie: %s)" % (
+            format(farms[0]["money"], ",.0f"), format(farms[1]["money"], ",.0f"),
+            farms[0]["money"] == farms[1]["money"]))
+        print("  non-ok agent statuses: %s" % (bad or "none"))
+        if bad:
+            raise SystemExit("agent errored during the episode")
+        print("  VALIDATION OK")
+    finally:
+        os.chdir(cwd)
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
 if __name__ == "__main__":
     ensure_v31()
     E.ensure_base()
     mode = sys.argv[1] if len(sys.argv) > 1 else "compare"
-    {"compare": compare, "field": field, "harden": harden}[mode]()
+    {"compare": compare, "field": field, "harden": harden, "validate": validate}[mode]()

@@ -120,6 +120,15 @@ absent from the code:
 - **Fail-safe.** Any exception restores the chassis' own market orders.
   Verified by injecting a raising `harvest`: the episode finishes at $108,330,
   byte-identical to the untouched chassis.
+- **Loader-safe.** The competition runner does not import an agent; it runs
+  `exec(compile(src), {})` in an empty namespace and takes the last callable.
+  That namespace has **no `__file__`**, so a module-level `Path(__file__)` fails
+  the submission before a step is played. (The first cut of this agent did
+  exactly that and failed validation.) `_agent_dir()` therefore tries `__file__`,
+  then `__code__.co_filename`, then the cwd, then `sys.path`, and accepts the
+  first directory that actually contains the sibling modules. `python
+  eval_sub9.py validate` reproduces the runner's load path against the packaged
+  archive so the regression cannot recur silently.
 - **Path-safe imports.** Siblings load by path under a name derived from that
   path, so several copies of the agent on `sys.path` cannot collide.
 - **Per-episode brain reset**, keyed on player and detected step rollback, so a
@@ -129,7 +138,18 @@ absent from the code:
 ## Reproduce
 
 ```
+python eval_sub9.py validate   # load the packaged archive as the runner does
 python eval_sub9.py            # 28-seed paired comparison vs the v31 chassis
 python eval_sub9.py harden     # calibration and fail-safe checks
 python eval_sub9.py field      # vs submission_8, MSF base and starter
 ```
+
+## Packaged archive
+
+`submission.tar.gz` — 3 members (`main.py`, `market_overlay.py`, `v31_core.py`),
+138,267 bytes, sha256
+`778962720f4ab2ee49c7c9e8b39786081729aae9b9bdc2e8fcd5db9558dc3508`.
+Verified with `python eval_sub9.py validate`: it loads under the runner's own
+`exec`-based loader with and without a known path, the last callable is `agent`,
+self-play from the extracted archive ties exactly, and no step reports an error
+status. Per-act cost is ~6.6 ms against the environment's 1 s `actTimeout`.
