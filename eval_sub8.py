@@ -99,7 +99,7 @@ def duel(cand, ref, seeds):
     average rather than trusting either seat alone.
     """
     jobs = [(cand, ref, s) for s in seeds] + [(ref, cand, s) for s in seeds]
-    with ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 4) - 2)) as pool:
+    with ProcessPoolExecutor(max_workers=6) as pool:
         rows = list(pool.map(_play, jobs))
     seats = {}
     for a, _b, seed, p0, p1 in rows:
