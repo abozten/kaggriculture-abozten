@@ -1,5 +1,13 @@
 # Submission 18 — submission 10's chassis, submission 13's overlay
 
+> **Verdict, 2026-09-12: the call was wrong, by the test this document set for
+> itself.** It said "if submission 18 comes back below 2707 the call was wrong,
+> and the fused chassis really is stronger against the real distribution."
+> Submission 18 scored **2113.6**. Submission 16, the fused chassis, was
+> submitted nine seconds later and scored **2384.5**. The fused chassis is
+> stronger. See *Corrections* at the foot of this file; the reasoning below is
+> left as written, because the way it went wrong is the useful part.
+
 No new code. This is a revert of two regressions that the leaderboard identifies
 by controlled comparison, recombining the best-scoring parts already shipped.
 
@@ -136,3 +144,55 @@ submissions 12 and 14 came to be shipped at all: they measure well locally.
 
 Until there is a field that ranks the way the league does, the leaderboard is the
 only instrument, which means one change per submission and patience.
+
+---
+
+## Corrections (2026-09-12)
+
+Three claims above are falsified. The instrument that settled them is a
+league-tape field: 71 real league episodes replayed from the opponents' recorded
+action tapes on their own seeds, each verified to reproduce its episode to the
+dollar on both sides (71/71 exact).
+
+**1. "Those are controlled experiments."** They were not. Submission 10's 2777.6
+was frozen — it had stopped playing on 11 Sep — while 13 and 14 kept playing and
+decayed 96.2 and 46.1 as the field improved. Comparing a frozen score to live
+ones is not a controlled experiment, it is a comparison across two different
+leagues. The controlled version is submissions 16 and 18, built to differ only in
+the chassis and submitted nine seconds apart: **2384.5 against 2113.6**, and the
+fused chassis wins.
+
+**2. "12 to 13, same chassis, revised overlay: +40.7."** That difference is
+mostly staleness, not overlay. It should not be spent, and submission 18's
+estimate of ~2818 that was built on it (2777.6 + 40.7) was wrong by about 700.
+
+**3. "There is no local instrument that can settle this."** There is now. The
+same-lineage degeneracy described above is real — submissions 10 and 18 tie at
+exactly $0 on 6 of 20 seeds, and every seed returns identical values from both
+seats — but it is a property of playing *ourselves*, not a property of local
+measurement. Replaying real opponents from their recorded tapes has neither
+problem, and it ranks the chassis the way the league does:
+
+| chassis (identical overlay) | win% | mean $ | outcome flips vs fused |
+| --- | ---: | ---: | ---: |
+| fused | 52% | +1,018 | — |
+| frontier | 49% | +946 | 0 up, 2 down |
+| econ | 45% | +273 | 0 up, 5 down |
+| **twocoins (this submission)** | **37%** | **−523** | **0 up, 11 down** |
+| v31 | 28% | −14,428 | 2 up, 19 down |
+
+The section above titled "The local harness says the opposite, and that is the
+point" diagnosed the public field correctly — a field you never lose to cannot
+rank you — and then drew the wrong conclusion from it, that the league table was
+therefore trustworthy. Both instruments were bad. The fix was to build a better
+one, not to pick between them.
+
+**What stands.** Submission 18 does beat submission 10 head to head (34-6-0 over
+20 seeds x 2 seats, p<0.0001), so the overlay revert was not itself a mistake —
+the margin is about $191 on a $70k farm, which is why it changes almost nothing.
+And the warning that gap-conditioned levers do not pay held up: turning `RIVAL`
+off on the league field is worse, not better, so `RIVAL` is not the regression
+this document blamed it for either.
+
+Full record of what was tried afterwards, and what the endgame defect actually
+looks like: `submissions/submission_19/README.md`.
