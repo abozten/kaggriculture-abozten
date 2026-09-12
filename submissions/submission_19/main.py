@@ -182,6 +182,56 @@ def _configure_routes():
 _configure_routes()
 
 
+# --- harvested-route override ---------------------------------------------
+#
+# The chassis is a bank of 13 recorded routes with a selector. Its tapes and the
+# ones recorded from other league agents are the same object: a list of 719
+# per-step action dicts with exactly the keys `farmer`, `hands`, `market`. So a
+# route harvested from a stronger agent can be replayed through this chassis and
+# inherit everything the chassis wraps around a tape -- weed repair, the
+# same-day work queues, bounded sale reservation, and the final liquidation --
+# plus this overlay's price-aware selling.
+#
+# Measured reason to try: replayed *bare*, with none of that support, the better
+# harvested routes still take 53% off the field on boards they were never
+# recorded on. Route choice is worth tens of thousands a game; every market
+# lever measured in this repo is worth tens.
+#
+# All 13 slots are replaced, not one. The chassis re-selects at ROUTE_STEP and
+# again at FINAL_PLAN_STEP (where it switches to plan 2), so filling one slot
+# would be silently abandoned on day 27. `chassis_core.py` is not modified: the
+# tapes are swapped in the live Policy object, the same in-memory configuration
+# path this wrapper already uses for SALE_HORIZON.
+ROUTE_OVERRIDE = {"tape": None}
+
+
+def _apply_route_override():
+    import json
+    import os
+
+    path = os.environ.get("KG_TAPE_OVERRIDE") or ROUTE_OVERRIDE["tape"]
+    if not path:
+        return
+    try:
+        with open(path, encoding="utf-8") as handle:
+            tape = json.load(handle)
+        policy = getattr(core, "_POLICY", None)
+        if policy is None:
+            core._POLICY = policy = core.Policy(_HERE)
+        need = getattr(core, "LAST_STEP", 718) + 1
+        if not isinstance(tape, list) or len(tape) < need:
+            return
+        tape = [dict(step) for step in tape[:need]]
+        policy.tapes = [[dict(s) for s in tape] for _ in range(len(policy.tapes))]
+    except Exception:
+        # A malformed harvested route must never cost the episode: leave the
+        # chassis on its own tapes.
+        pass
+
+
+_apply_route_override()
+
+
 def _brain(player, step):
     """One brain per player, reset when a fresh episode starts on this process."""
     state = _BRAINS.get(player)
