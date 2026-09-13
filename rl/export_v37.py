@@ -13,7 +13,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "fastsim_cpp"))
 import export_trace as X  # noqa: E402  (encoders whose enums match sim.hpp)
 
-V37 = os.path.join(ROOT, "kaggle_logs", "_v37", "main.py")
+V37 = os.path.join(ROOT, "kaggle_logs", os.environ.get("RL_BASE", "_v37"), "main.py")
+SUFFIX = os.environ.get("RL_SUFFIX", "")
 TRAIN_SEEDS = [100003 + 7919 * i for i in range(400)]
 PRODUCTS = X.ITEMS[:9]
 
@@ -41,7 +42,7 @@ def tapes():
                 if len(c) > 1 and c[0] == "PICKUP" and c[1] in PRODUCTS:
                     pick |= 1 << PRODUCTS.index(c[1])
             lines.append(" ".join(map(str, sell + [pick, buy])))
-    open(os.path.join(ROOT, "rl", "tapes.txt"), "w").write("\n".join(lines) + "\n")
+    open(os.path.join(ROOT, "rl", "tapes%s.txt" % SUFFIX), "w").write("\n".join(lines) + "\n")
     print("wrote %d routes" % len(m._IMPL.chassis.routes))
 
 
@@ -79,7 +80,7 @@ def trace(seed):
         lines.append(" ".join(["%.0f" % f[0]["money"], "%.0f" % f[1]["money"]] +
                               [str(int(v)) for v in s[0].observation.market["inventory"].values()]))
     lines.append("ROUTES %d %d" % tuple(routes))
-    open(os.path.join(ROOT, "rl", "traces", "v37_%d.txt" % seed), "w").write("\n".join(lines) + "\n")
+    open(os.path.join(ROOT, "rl", "traces" + SUFFIX, "v37_%d.txt" % seed), "w").write("\n".join(lines) + "\n")
     return seed, routes, f[0]["money"], f[1]["money"]
 
 
@@ -108,7 +109,7 @@ def xtrace(job):
         env = make("kaggriculture", configuration={"episodeSteps": 720, "seed": seed}, debug=False)
         env.run(agents)
     routes = [-1, -1]; routes[seat] = route[0]
-    path = os.path.join(ROOT, "rl", "xtraces", "x_%s_%d_%d.txt" % (opp, seed, seat))
+    path = os.path.join(ROOT, "rl", "xtraces" + SUFFIX, "x_%s_%d_%d.txt" % (opp, seed, seat))
     _write(env, seed, routes, path)
     f = env.steps[-1][0].observation.farms
     return opp, seed, seat, f[seat]["money"] - f[1 - seat]["money"]
@@ -155,13 +156,14 @@ if __name__ == "__main__":
     if mode == "tapes":
         tapes()
     elif mode == "traces":
+        os.makedirs(os.path.join(ROOT, "rl", "traces" + SUFFIX), exist_ok=True)
         n = int(sys.argv[2]); off = int(sys.argv[3]) if len(sys.argv) > 3 else 0
         with ProcessPoolExecutor(12) as ex:
             for r in ex.map(trace, TRAIN_SEEDS[off:off + n]):
                 print(*r, flush=True)
     elif mode == "xtraces":
         n = int(sys.argv[2]); opps = sys.argv[3].split(",")
-        os.makedirs(os.path.join(ROOT, "rl", "xtraces"), exist_ok=True)
+        os.makedirs(os.path.join(ROOT, "rl", "xtraces" + SUFFIX), exist_ok=True)
         jobs = [(o, s, seat) for o in opps for s in TRAIN_SEEDS[:n] for seat in (0, 1)]
         with ProcessPoolExecutor(12) as ex:
             for r in ex.map(xtrace, jobs):

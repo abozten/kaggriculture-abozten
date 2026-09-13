@@ -12,3 +12,6 @@ fastsim_cpp/*.txt
 rl/traces/*
 rl/xtraces/*
 rl/*.txt
+league_harness/dl/episode*.json
+rl/ladder/*.txt
+rl/*

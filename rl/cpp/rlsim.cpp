@@ -447,6 +447,75 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    if (mode == "scan") {
+        // Exact replay of recorded ladder episodes: per-item fills, average price, and
+        // the lead of each side's fills against OUR tape (what our detector measures).
+        const char* NAMES[N_PRODUCTS] = {"WHEAT", "CARROT", "TOMATO", "STRAWB", "MELON", "EGG", "MILK", "WOOL", "FERT"};
+        for (auto& ep : xeps) {
+            int us = ep.recorded[0] ? 1 : 0, op = 1 - us;
+            PlayerRun me; me.reset(&RECORDED, ep.route[us]);   // replay our actions verbatim too
+            me.route = ep.route[us];
+            Sim sim(ep.tr.cfg);
+            long units[2][N_PRODUCTS] = {{0}}; double rev[2][N_PRODUCTS] = {{0}};
+            long late_units[2][N_PRODUCTS] = {{0}}; double late_rev[2][N_PRODUCTS] = {{0}};
+            long hist[2][41] = {{0}};
+            double gap_day[31] = {0};
+            for (size_t ti = 0; ti < ep.tr.turns.size() && !sim.st.done; ++ti) {
+                int t = sim.st.step, day = t / 24;
+                for (int p = 0; p < 2; ++p) sim.apply_unit_actions(p, ep.tr.turns[ti].a[p], day);
+                int bu[2][N_PRODUCTS]; double bm[2];
+                for (int p = 0; p < 2; ++p) { bm[p] = sim.st.farms[p].sell_revenue; for (int i = 0; i < N_PRODUCTS; ++i) bu[p][i] = sim.st.farms[p].sold_units[i]; }
+                int price_before[N_PRODUCTS]; for (int i = 0; i < N_PRODUCTS; ++i) price_before[i] = sim.st.market.prices[i];
+                sim.process_market(ep.tr.turns[ti].a[0], ep.tr.turns[ti].a[1]);
+                for (int p = 0; p < 2; ++p) {
+                    for (int i = 0; i < N_PRODUCTS; ++i) {
+                        int d = sim.st.farms[p].sold_units[i] - bu[p][i];
+                        if (d <= 0) continue;
+                        units[p][i] += d;
+                        if (t >= 288 && t < 708) {
+                            if (i != FERTILIZER) {
+                                int k = 40;
+                                for (int u = t; u < std::min(708, t + 40); ++u) if (me.tape(u).sell[i] > 0) { k = u - t; break; }
+                                hist[p][k] += d;
+                            }
+                        }
+                    }
+                    (void)price_before;
+                }
+                // revenue split per item is not tracked by the sim; approximate with pre-trade quote
+                for (int p = 0; p < 2; ++p) for (int i = 0; i < N_PRODUCTS; ++i) {
+                    int d = sim.st.farms[p].sold_units[i] - bu[p][i];
+                    if (d > 0) { rev[p][i] += d * (double)price_before[i]; if (day >= 20) { late_units[p][i] += d; late_rev[p][i] += d * (double)price_before[i]; } }
+                }
+                (void)bm;
+                sim.town_consume(t);
+                for (int p = 0; p < 2; ++p) sim.decay_plants(sim.st.farms[p], t);
+                if ((t + 1) % 24 == 0) { sim.end_of_day(day); if (day + 1 <= 30) gap_day[day + 1] = sim.st.farms[us].money - sim.st.farms[op].money; }
+                sim.st.step = t + 1; sim.st.day = sim.st.step / 24; sim.st.hour = sim.st.step % 24;
+                if (t >= sim.cfg.episode_steps - 2) sim.st.done = true;
+            }
+            double py = ep.tr.money.back()[us] - ep.tr.money.back()[op];
+            double cpp = sim.st.farms[us].money - sim.st.farms[op].money;
+            std::printf("==== %s  route %d  margin py %+.0f cpp %+.0f\n", ep.name.c_str(), ep.route[us], py, cpp);
+            for (int p : {us, op}) {
+                long tot = 0, early = 0; double mean = 0;
+                for (int k = 0; k <= 40; ++k) { tot += hist[p][k]; mean += k * hist[p][k]; if (k >= 1) early += hist[p][k]; }
+                std::printf("  %s fills in window: %ld  mean lead %.2f  share sold ahead of tape %.0f%%  lead hist:", p == us ? "US " : "OPP", tot,
+                            tot ? mean / tot : 0.0, tot ? 100.0 * early / tot : 0.0);
+                for (int k = 0; k <= 12; ++k) std::printf(" %ld", hist[p][k]);
+                std::printf(" | 13+ %ld\n", [&] { long x = 0; for (int k = 13; k <= 40; ++k) x += hist[p][k]; return x; }());
+            }
+            std::printf("  item      us units  opp units   us avg$  opp avg$  | day20+ us avg$ opp avg$\n");
+            for (int i = 0; i < N_PRODUCTS; ++i) {
+                if (!units[us][i] && !units[op][i]) continue;
+                std::printf("  %-7s %9ld %10ld %9.1f %9.1f  | %9.1f %9.1f\n", NAMES[i], units[us][i], units[op][i],
+                            units[us][i] ? rev[us][i] / units[us][i] : 0.0, units[op][i] ? rev[op][i] / units[op][i] : 0.0,
+                            late_units[us][i] ? late_rev[us][i] / late_units[us][i] : 0.0, late_units[op][i] ? late_rev[op][i] / late_units[op][i] : 0.0);
+            }
+            std::printf("  gap/day k$:"); for (int d = 12; d <= 30; ++d) std::printf(" %.1f", gap_day[d] / 1000); std::printf("\n");
+        }
+        return 0;
+    }
     if (mode == "xpair" || mode == "xeval") {
         AgentSpec A = parse_spec(argv[2]);
         std::vector<double> margin(xeps.size());

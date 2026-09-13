@@ -10,7 +10,7 @@ import eval_sub8 as E
 ROOT = E.ROOT
 EXTRA = {"v37": "kaggle_logs/_v37/main.py", "ahmed_new": "kaggle_logs/_ahmed_new/main.py", "v37x": "kaggle_logs/_v37x/main.py", "twocoins": "kaggle_logs/_twocoins/main.py", "frontier": "kaggle_logs/_frontier/main.py", "econ": "kaggle_logs/_econ/main.py"}
 _base = E._resolve
-for _n in ("h5","h6","h8","h6w","h10","w6","w8","w12","w10","w16","w24","w48","react","w20","w26","w30","react2","rlpol150","rlpol","rlx","rlxw"):
+for _n in ("h5","h6","h8","h6w","h10","w6","w8","w12","w10","w16","w24","w48","react","w20","w26","w30","react2","rlpol150","rlpol","rlx","rlxw","v38","v38pol","v38tpl"):
     EXTRA[_n] = "kaggle_logs/_%s/main.py" % _n
 
 
