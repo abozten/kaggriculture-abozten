@@ -2758,3 +2758,4 @@ def agent(observation,configuration=None):
         _OG_REPORT['og_errors']+=1
     return result
 agent.telemetry=_OG_REPORT
+agent=globals().pop('agent')
