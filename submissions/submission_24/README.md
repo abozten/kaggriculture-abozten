@@ -24,21 +24,40 @@ Market orders are matched slot by slot in the engine, and the prices are determi
   Every wash keeps us at $1,046 or more against every plausible step 2. Unknown openings get no
   wash.
 
-| rival opening | our step 2 | cash after step 2 (us / them) |
+| rival opening group (fingerprint) | our step 2 | cash after step 2, us / them |
 |---|---|---|
-| 13/30/30 (V38 family) | buy 40, sell 80, buy 5 | 1066 / 1039 |
-| 5/13/13 (Prasad), 5/5/5 | buy 40, sell 40 | 1072 / 1032, they are starved |
-| 7/20/60 | buy 50, sell 50 | 1072 / 1026, starved |
-| 43/20/22 | buy 70, sell 70 | 1082 / 1022, starved |
+| 13/30/30, 13/13/13, 13-only, 50/49/12 … (2634, 9981) | buy 40, sell 80, buy 5 | 1066 / 1039 |
+| 5/13/13 Prasad, 5/5/5 (2864, 9989) | buy 50, sell 50 | 1072 / 1027, starved |
+| 7/20/60, 13/10/30 (3003, 9994) | buy 60, sell 60 | 1077 / 1026, starved |
+| 43/20/22 (2976, 9993) | buy 70, sell 70 | 1082 / 1022, starved |
+| B7 S2, B10 S10, 13/2/7, B53 S48 | searched washes | lead +$0 … +$38 |
+
+The groups come from the known field plus 176 ladder seats pulled by `league_harness/monitor.py`
+(the top 15 opponent submissions; 121 of those seats still open 13/30/30, and 6 of them were starved).
+The search is `rl/opening/respond4.py`. Openings that share the 13/30/30 fingerprint but sell 8 on step 2 end $3
+ahead of us. They can't be told apart after step 1.
 
 ## Live results (`rl/live_duel.py`, both seats)
 
 | vs | sub 24 | sub 23 |
 |---|---|---|
-| Prasad proxy (V38 + 5/13/13) | 4/4, +$4,010 | 0/12, −$23,562 |
-| V38 | 4/4, +$1,402 | 25/28, +$1,504 |
+| Prasad proxy (V38 + 5/13/13) | 3/3, +$6,373 | 0/12, −$23,562 |
+| V38 | 3/3, +$1,624 | 25/28, +$1,504 |
 | sub 23 | 4/4, +$28 | — |
 | sub 23 + 5/13/13 | 4/4, +$2,726 | 0/12, −$23,192 |
 | twocoins / frontier / sub 16 | 4/4 each, $26 below sub 23 | 4/4 each |
 
 Mirrors of sub 24 tie at $0. Tape evaluation isn't valid for opening changes, because the recorded rival's step-1 fills desync.
+
+## Cash-threshold audit (`rl/cash_audit.py`)
+
+Mirror games of sub 24 against itself tie at $0. One seat's cash is cut at the start of a day,
+on seeds 100003, 107922 and 115841 for cuts up to $50, and on seed 100003 for larger cuts.
+
+* **Cuts of $1–$50 from day 2 on** cost exactly the cut. There are no knock-on effects.
+* **Day 1:** a cut above $25 fails all three hires and loses $17k–$69k. The opening guard protects this.
+* **Days 2–3, 4 and 5–8:** hires fail below buffers of $150–200, $250–300 and $300–1,000 (0 hands; $17k–$196k lost).
+  Rivals can only move our cash through early sales revenue, which is tiny, so these are not reachable in practice.
+* **Days 9 on:** a $1,000 cut costs exactly $1,000.
+* **Rejected guards:** hire orders first (−$3,275 in normal play) and a same-day hire retry (never triggers,
+  because failed hires also remove the tape's hand actions).

@@ -2737,7 +2737,7 @@ agent=globals().pop('agent')
 # step-25 hires (which need $4 after the tape's fixed ~$1,030 of day-1 spending) always
 # land. Step 2 may answer a fingerprinted rival opening with a wash that starves it.
 _OG_PARENT=agent
-_OG_RESP={(2634,9981):[['BUY_PRODUCT','WHEAT',40],['SELL','WHEAT',80],['BUY_PRODUCT','WHEAT',5]],(2864,9989):[['BUY_PRODUCT','WHEAT',40],['SELL','WHEAT',40]],(3003,9994):[['BUY_PRODUCT','WHEAT',50],['SELL','WHEAT',50]],(2976,9993):[['BUY_PRODUCT','WHEAT',70],['SELL','WHEAT',70]]}          # (opp money after step 1, wheat inventory) -> step-2 wheat orders
+_OG_RESP={(2634, 9981): [['BUY_PRODUCT', 'WHEAT', 40], ['SELL', 'WHEAT', 80], ['BUY_PRODUCT', 'WHEAT', 5]], (2864, 9989): [['BUY_PRODUCT', 'WHEAT', 50], ['SELL', 'WHEAT', 50]], (3003, 9994): [['BUY_PRODUCT', 'WHEAT', 60], ['SELL', 'WHEAT', 60]], (2976, 9993): [['BUY_PRODUCT', 'WHEAT', 70], ['SELL', 'WHEAT', 70]], (2808, 9987): [['SELL', 'WHEAT', 7], ['SELL', 'WHEAT', 8], ['BUY_PRODUCT', 'WHEAT', 5]], (2721, 9984): [['BUY_PRODUCT', 'WHEAT', 15], ['SELL', 'WHEAT', 4], ['SELL', 'WHEAT', 11]], (2779, 9986): [['BUY_PRODUCT', 'WHEAT', 50], ['SELL', 'WHEAT', 35], ['SELL', 'WHEAT', 15]], (1390, 9941): [['SELL', 'WHEAT', 13], ['SELL', 'WHEAT', 15], ['BUY_PRODUCT', 'WHEAT', 5]]}   # (opp money after step 1, wheat inventory) -> step-2 wheat orders; rl/opening/respond4.py
 _OG_REPORT={'og_fp':None,'og_resp':None,'og_errors':0}
 def agent(observation,configuration=None):
     result=_OG_PARENT(observation,configuration)
