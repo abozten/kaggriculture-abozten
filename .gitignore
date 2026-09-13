@@ -15,3 +15,4 @@ rl/*.txt
 league_harness/dl/episode*.json
 rl/ladder/*.txt
 rl/*
+*.json

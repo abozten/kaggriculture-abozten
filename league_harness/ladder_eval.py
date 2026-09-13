@@ -20,6 +20,7 @@ CAND_PATH = {"v38": os.path.join(ROOT, "kaggle_logs", "_v38", "main.py"),
 
 
 def cand_path(name):
+    if name.startswith("_"): return os.path.join(ROOT, "kaggle_logs", name, "main.py")
     return CAND_PATH.get(name) or os.path.join(ROOT, "submissions", name, "main.py")
 
 
