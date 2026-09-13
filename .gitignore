@@ -9,3 +9,6 @@
 .env.*
 fastsim_cpp/*.txt
 *exe
+rl/traces/*
+rl/xtraces/*
+rl/*.txt
