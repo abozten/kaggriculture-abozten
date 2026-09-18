@@ -16,3 +16,4 @@ league_harness/dl/episode*.json
 rl/ladder/*.txt
 rl/*
 *.json
+submissions/submission_27/policy_cpp.txt
