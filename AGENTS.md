@@ -258,6 +258,18 @@ kaggle competitions logs <EPISODE_ID> 1 -p ./logs
 kaggle competitions leaderboard kaggriculture -s
 ```
 
+## Migrated Claude Code memories
+
+These project memories were migrated from Claude Code's project memory index. Treat them as useful context and verify against current experiments before relying on them:
+
+- **Route is the gap, not the overlay** — eleven market-layer levers were refuted; route choice is worth roughly 1000× more.
+- **Tape fields have substitution bias** — a tape cell is valid only when substituted with an agent like the one originally recorded against it.
+- **Opening cash starvation** — step-1/2 wheat washes determine whether step-25 hires land; the threshold is $1,034. Keep the sub-24 guard.
+- **Long runs need status logs** — use flushed progress logs, resumable JSONL, and detached execution; do not use `max_tasks_per_child` on Windows.
+- **Exact C++ sub-25 + RL pool** — `rl/engine` has an exact two-gate port at about 817 games/s for the macro PPO environment.
+- **Ladder tricks: goose + wheat pump** — sub-26 loss anatomy beat macro-lever search; the route lever was exhausted.
+- **Sale-lead arms race** — V37 mirrors were decided by sale horizon; the reactive rule was sub-20, followed by a C++-trained RL policy in sub-21 that beat both.
+
 ## Typical Workflow
 
 ```bash
