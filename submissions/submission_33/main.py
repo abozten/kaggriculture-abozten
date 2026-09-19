@@ -6228,6 +6228,32 @@ class _Sub33Net:
 _SUB33_NET = _Sub33Net(_SUB33_WEIGHTS)
 _SUB33_STATE = {}
 
+def _sub33_router(observation, step, state):
+    seat = int(observation['player'])
+    if step == 2:
+        try:
+            _rv = observation['farms'][1 - seat]
+            state['rkey'] = (round(float(_rv['money']), 3), int(observation['market']['inventory']['WHEAT']))
+        except Exception:
+            state['rkey'] = None
+    if step >= 144 and not state.get('day6'):
+        st = _SUB33_STATE.get(seat, {})
+        feat = _sub33_features(observation, state=st, step=step)
+        mask = np.ones(len(_SUB33_ROUTES), dtype=bool)
+        act = _SUB33_NET.predict(feat, 0, mask)
+        chosen_route = _SUB33_ROUTES[act]
+        state['route'] = chosen_route
+        state['day6'] = True
+        st['route'] = chosen_route
+        st['route_decided'] = True
+    if step >= 648 and not state.get('day27'):
+        state['route'] = 2
+        state['day27'] = True
+    return state.get('route', 0)
+
+if hasattr(_IMPL, 'chassis'):
+    _IMPL.chassis.router = _sub33_router
+
 def agent(observation, configuration=None):
     seat = int(observation['player'])
     step = int(observation['step'])
@@ -6235,19 +6261,8 @@ def agent(observation, configuration=None):
     if st is None or step <= st.get('step', -1):
         st = _SUB33_STATE[seat] = {'step': -1, 'route_decided': False, 'animal_decided': False, 'pump_cap': 22}
     st['step'] = step
-    
-    # 1. Day 6 Route Policy Decision
-    if step == 144 and not st['route_decided']:
-        feat = _sub33_features(observation, state=st, step=step)
-        mask = np.ones(len(_SUB33_ROUTES), dtype=bool)
-        act = _SUB33_NET.predict(feat, 0, mask)
-        chosen_route = _SUB33_ROUTES[act]
-        if hasattr(_IMPL, 'chassis') and seat in _IMPL.chassis.players:
-            _IMPL.chassis.players[seat]['route'] = chosen_route
-        st['route_decided'] = True
-        st['route'] = chosen_route
 
-    # 2. Days 11-14 Animal Decision
+    # Days 11-14 Animal Decision
     if 264 <= step <= 336 and step % 24 == 0 and not st['animal_decided']:
         money = float(observation['farms'][seat]['money'])
         if money >= 2500:
