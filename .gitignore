@@ -22,3 +22,5 @@ league_harness/winrate*.csv
 league_harness/*.log
 league_harness/*.csv
 temp.csv
+*.pt
+*.npz

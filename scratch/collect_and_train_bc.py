@@ -13,6 +13,7 @@ import importlib.util
 import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 import torch.optim as optim
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -187,44 +188,32 @@ def main():
     sub32_path = str(ROOT / 'submissions' / 'submission_32' / 'main.py')
     opp_path = str(ROOT / 'submissions' / 'submission_30' / 'tests' / 'other_v94' / 'main.py')
     
-    # Run across 100 seeds x 2 seats = 200 games to collect thousands of decisions
-    seeds_to_run = train_seeds[:100]
-    jobs = []
-    for s in seeds_to_run:
-        for seat in (0, 1):
-            jobs.append({
-                'seed': s,
-                'seat': seat,
-                'sub32_path': sub32_path,
-                'opp_path': opp_path,
-            })
-            
-    print(f"Collecting behavior cloning data across {len(jobs)} games...", flush=True)
-    all_decisions = []
-    t0 = time.time()
-    with ProcessPoolExecutor(max_workers=10) as executor:
-        for res in executor.map(record_match, jobs):
-            all_decisions.extend(res)
-    t1 = time.time()
-    
-    # Count decisions by head
-    counts = {
-        HEAD_ROUTE: sum(1 for d in all_decisions if d['head'] == HEAD_ROUTE),
-        HEAD_ANIMAL: sum(1 for d in all_decisions if d['head'] == HEAD_ANIMAL),
-        HEAD_PUMP: sum(1 for d in all_decisions if d['head'] == HEAD_PUMP),
-        HEAD_HORIZON: sum(1 for d in all_decisions if d['head'] == HEAD_HORIZON),
-    }
-    print(f"Data collection complete in {t1 - t0:.2f}s:")
-    print(f"  Total games: {len(jobs)}")
-    print(f"  Total decisions: {len(all_decisions)}")
-    print(f"  Route decisions: {counts[HEAD_ROUTE]}")
-    print(f"  Animal decisions: {counts[HEAD_ANIMAL]}")
-    print(f"  Pump decisions: {counts[HEAD_PUMP]}")
-    print(f"  Horizon decisions: {counts[HEAD_HORIZON]}")
-    
-    # Save raw dataset
-    torch.save(all_decisions, ROOT / 'scratch' / 'bc_dataset.pt')
-    print("Saved bc_dataset.pt", flush=True)
+    bc_dataset_path = ROOT / 'scratch' / 'bc_dataset.pt'
+    if bc_dataset_path.exists():
+        print(f"Loading existing BC dataset from {bc_dataset_path}...", flush=True)
+        all_decisions = torch.load(bc_dataset_path, weights_only=False)
+    else:
+        # Run across 100 seeds x 2 seats = 200 games to collect thousands of decisions
+        seeds_to_run = train_seeds[:100]
+        jobs = []
+        for s in seeds_to_run:
+            for seat in (0, 1):
+                jobs.append({
+                    'seed': s,
+                    'seat': seat,
+                    'sub32_path': sub32_path,
+                    'opp_path': opp_path,
+                })
+                
+        print(f"Collecting behavior cloning data across {len(jobs)} games...", flush=True)
+        all_decisions = []
+        t0 = time.time()
+        with ProcessPoolExecutor(max_workers=10) as executor:
+            for res in executor.map(record_match, jobs):
+                all_decisions.extend(res)
+        t1 = time.time()
+        torch.save(all_decisions, bc_dataset_path)
+        print("Saved bc_dataset.pt", flush=True)
     
     # Train TownPolicyNet with Head-Balanced Cross-Entropy
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
