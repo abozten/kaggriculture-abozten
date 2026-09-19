@@ -10,9 +10,13 @@ import contextlib, importlib.util, io, json, os, sys
 from concurrent.futures import ProcessPoolExecutor
 
 SP = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(SP)
+HARNESS = os.path.dirname(SP)
+ROOT = os.path.dirname(HARNESS)
 sys.path.insert(0, SP)
+sys.path.insert(0, HARNESS)
+sys.path.insert(0, os.path.join(HARNESS, "common"))
 from build_tape import build  # noqa: E402
+
 
 OURS = "abozten"
 CAND_PATH = {"v38": os.path.join(ROOT, "kaggle_logs", "_v38", "main.py"),

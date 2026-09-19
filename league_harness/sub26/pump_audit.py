@@ -5,8 +5,16 @@ from collections import Counter
 from pathlib import Path
 
 for episode in sys.argv[1:]:
-    paths = list(Path('league_harness').glob(f'dl_sub26_*/episode-{episode}-replay.json'))
+    here = Path(__file__).resolve().parent
+    root = here.parent.parent
+    paths = (list((root / 'league_harness').glob(f'dl_sub26_*/episode-{episode}-replay.json')) +
+             list(here.glob(f'dl_sub26_*/episode-{episode}-replay.json')) +
+             list(here.parent.glob(f'dl_sub26_*/episode-{episode}-replay.json')))
+    if not paths:
+        print(f"No replay found for episode {episode}")
+        continue
     replay = json.loads(paths[0].read_text())
+
     print('\nEPISODE', episode, replay['info'].get('TeamNames'))
     for seat in (0, 1):
         patterns = Counter()

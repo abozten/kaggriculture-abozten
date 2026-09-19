@@ -8,7 +8,9 @@ it seems to react to us (sells landing right before our sells).
 import importlib.util, json, os, sys, collections
 
 SP = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(SP)
+HARNESS = os.path.dirname(SP)
+ROOT = os.path.dirname(HARNESS)
+
 OURS = "abozten"
 PRODUCTS = ["WHEAT", "CARROT", "TOMATO", "STRAWBERRY", "MELON", "EGG", "MILK", "WOOL", "FERTILIZER"]
 

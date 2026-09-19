@@ -11,7 +11,9 @@ HERE = Path(__file__).resolve().parent
 
 
 def history():
-    raw = json.loads((HERE / 'live_sub26.json').read_text())
+    sub26_file = (HERE / 'live_sub26.json') if (HERE / 'live_sub26.json').exists() else (HERE.parent / 'live_sub26.json')
+    raw = json.loads(sub26_file.read_text())
+
     teams = {t['id']: t['teamName'] for t in raw['teams']}
     rows = []
     for episode in raw['episodes']:
