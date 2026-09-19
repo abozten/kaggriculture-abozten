@@ -19,3 +19,6 @@ rl/*
 submissions/submission_27/policy_cpp.txt
 league_harness/winrate*.txt
 league_harness/winrate*.csv
+league_harness/*.log
+league_harness/*.csv
+temp.csv
