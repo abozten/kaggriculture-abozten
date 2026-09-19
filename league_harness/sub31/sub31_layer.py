@@ -113,7 +113,7 @@ def _sub31_pump(obs, action, adv):
     cash = int((float(obs['farms'][seat]['money']) - _PUMP_CASH) / max(1, price))
 
     num_wheat_shops = sum(s in _PUMP_CONSUMERS for s in obs['town']['unlocked_shops'])
-    pump_cap = min(_PUMP_MAX, max(25, num_wheat_shops * 18))
+    pump_cap = min(22, max(8, num_wheat_shops * 5))
     n = min(pump_cap, room, cash)
     if n <= 0:
         return result
@@ -215,15 +215,18 @@ def _sub31_controller(obs, action, state):
                     if not merged and len(market) < 10:
                         market.append(['SELL', item, avail])
 
-    # 3. Prune redundant SELL orders if shed has 0 stock
-    stock = projected_shed(result, FarmView(obs))
-    for order in list(market):
-        if order and order[0] == 'SELL' and len(order) >= 3 and order[1] in ('MILK', 'WOOL', 'STRAWBERRY', 'MELON', 'EGG'):
-            cap = int(stock.get(order[1], 0))
-            if cap <= 0:
-                market.remove(order)
-            elif int(order[2]) > cap:
-                order[2] = cap
+    # 3. Prune redundant SELL orders if shed has 0 stock (skip during endgame dump step >= 710 or blanket orders >= 900)
+    if step < 710:
+        stock = projected_shed(result, FarmView(obs))
+        for order in list(market):
+            if order and order[0] == 'SELL' and len(order) >= 3 and order[1] in ('MILK', 'WOOL', 'STRAWBERRY', 'MELON', 'EGG'):
+                if int(order[2]) >= 900:
+                    continue
+                cap = int(stock.get(order[1], 0))
+                if cap <= 0:
+                    market.remove(order)
+                elif int(order[2]) > cap:
+                    order[2] = cap
 
     # 4. Merge duplicate sales
     for index, order in enumerate(market):
