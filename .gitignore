@@ -24,3 +24,4 @@ league_harness/*.csv
 temp.csv
 *.pt
 *.npz
+scratch/*
