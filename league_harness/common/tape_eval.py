@@ -10,6 +10,7 @@ import contextlib, importlib.util, io, json, os, sys
 from concurrent.futures import ProcessPoolExecutor
 
 SP = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(SP))
 sys.path.insert(0, SP)
 from build_tape import build  # noqa: E402
 
@@ -36,7 +37,7 @@ def play(job):
             from kaggle_environments import make
             env = make("kaggriculture", configuration=cfg, debug=False)
             pair = [None, None]
-            pair[opp] = load(os.path.join(os.path.dirname(SP), "kaggle_logs", slug, "main.py"), "TAPE_" + slug)
+            pair[opp] = load(os.path.join(ROOT, "kaggle_logs", slug, "main.py"), "TAPE_" + slug)
             pair[mine] = load(path, "C_%s_%s" % (name, slug))
             env.run(pair)
             f = env.steps[-1][0].observation.farms
