@@ -25,3 +25,5 @@ temp.csv
 *.pt
 *.npz
 scratch/*
+replays/*
+artifacts/*
