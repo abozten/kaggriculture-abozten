@@ -146,7 +146,7 @@ def analyze_episode_telemetry(env, seat: int) -> Dict[str, Any]:
             for p in ALL_PRODUCTS:
                 epoch_prices[p].clear()
 
-    # Final farm inspection for weeds and animals
+    # Final farm inspection for weeds, plant deaths, and animals
     final_obs = env.steps[-1][cand_seat]["observation"]
     final_farm = final_obs["farms"][cand_seat]
     weeds_count = 0
@@ -158,6 +158,22 @@ def analyze_episode_telemetry(env, seat: int) -> Dict[str, Any]:
                     weeds_count += 1
                 elif tile.get("animal"):
                     animals_count += 1
+
+    # Track plant deaths vs exogenous weed spawns by inspecting tile transitions at day boundaries
+    missed_water_deaths = 0
+    exogenous_weeds = 0
+    for step_idx in range(23, len(env.steps) - 1, 24):
+        prev_farm = env.steps[step_idx][cand_seat]["observation"]["farms"][cand_seat]
+        next_farm = env.steps[step_idx + 1][cand_seat]["observation"]["farms"][cand_seat]
+        for y in range(10):
+            for x in range(10):
+                p_t = prev_farm["tiles"][y][x]
+                n_t = next_farm["tiles"][y][x]
+                if isinstance(n_t, dict) and n_t.get("kind") == "WEED":
+                    if isinstance(p_t, dict) and p_t.get("kind") == "PLANT":
+                        missed_water_deaths += 1
+                    elif p_t is None:
+                        exogenous_weeds += 1
 
     total_cand_sold = sum(cand_sales.values())
     total_opp_sold = sum(opp_sales.values())
@@ -176,6 +192,8 @@ def analyze_episode_telemetry(env, seat: int) -> Dict[str, Any]:
         "scarcity_revenue": cand_scarcity_revenue,
         "vwap_efficiency": vwap_eff,
         "weeds_count": weeds_count,
+        "missed_water_deaths": missed_water_deaths,
+        "exogenous_weeds": exogenous_weeds,
         "live_animals": animals_count,
         "idle_rate": idle_rate,
         "max_drain": max_possible_drain,
@@ -204,6 +222,12 @@ def evaluate_paired_matchups(
         for seat in [0, 1]:
             env = make("kaggriculture", configuration={"episodeSteps": 720, "seed": seed}, debug=True)
             agents = [agent_path, baseline_path] if seat == 0 else [baseline_path, agent_path]
+
+            # Invariant assertion: verify seat index assignment
+            if seat == 0:
+                assert agents[0] == agent_path and agents[1] == baseline_path
+            else:
+                assert agents[0] == baseline_path and agents[1] == agent_path
 
             t0 = time.perf_counter()
             env.run(agents)
@@ -264,6 +288,8 @@ def evaluate_paired_matchups(
     mean_vwap_eff = np.mean([t["vwap_efficiency"] for t in telemetry_list])
     mean_idle = np.mean([t["idle_rate"] for t in telemetry_list])
     mean_weeds = np.mean([t["weeds_count"] for t in telemetry_list])
+    mean_missed_water = np.mean([t["missed_water_deaths"] for t in telemetry_list])
+    mean_exogenous = np.mean([t["exogenous_weeds"] for t in telemetry_list])
     mean_animals = np.mean([t["live_animals"] for t in telemetry_list])
 
     print("\n" + "=" * 82)
@@ -278,7 +304,7 @@ def evaluate_paired_matchups(
     print(f"Drain Economic Capture: ${mean_scarcity_rev:,.0f} (Realized revenue above $1 price floor)")
     print(f"VWAP Efficiency:        {mean_vwap_eff:.1f}% (Realized vs Peak price in 4-step windows)")
     print(f"Worker Idle Rate:       {mean_idle:.1f}%")
-    print(f"Farm Integrity:         Weeds: {mean_weeds:.1f} | Live Animals: {mean_animals:.1f}")
+    print(f"Farm Integrity:         Total Weeds: {mean_weeds:.1f} (Missed-water: {mean_missed_water:.1f}, Exogenous: {mean_exogenous:.1f}) | Live Animals: {mean_animals:.1f}")
     print(f"Average Turn Latency:   {np.mean(latencies):.2f} ms")
     print(f"Errors / Forfeits:      {sum(1 for r in results if r['status'] != 'DONE')}/{total_games}")
     print("=" * 82)
