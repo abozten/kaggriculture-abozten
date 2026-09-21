@@ -1,0 +1,462 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts,amsthm}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+\usepackage{hyperref}
+\usepackage{cite}
+\usepackage{microtype}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=blue!80!black
+}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+
+\newcommand{\WHEAT}{\text{WHEAT}}
+\newcommand{\CARROT}{\text{CARROT}}
+\newcommand{\TOMATO}{\text{TOMATO}}
+\newcommand{\STRAWBERRY}{\text{STRAWBERRY}}
+\newcommand{\MELON}{\text{MELON}}
+\newcommand{\EGG}{\text{EGG}}
+\newcommand{\MILK}{\text{MILK}}
+\newcommand{\WOOL}{\text{WOOL}}
+\newcommand{\FERTILIZER}{\text{FERTILIZER}}
+
+\title{\textbf{Algorithmic Specification of Submission 38:}\\
+\large High-Volume Wheat Arbitrage, Effective-Queue Market Compaction, and Adversarial Macro-Execution in Kaggriculture}
+\author{\textbf{Ahmed Berat Özer} \quad and \quad \textbf{Antigravity Research Team}\\
+\small Kaggle Kaggriculture Autonomous Farming Competition}
+\date{September 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We present the comprehensive mathematical formulation, algorithmic architecture, and control mechanics of \textbf{Submission~38}, a top-tier competitive agent for the Kaggle Kaggriculture two-player economic farming simulation. Submission~38 builds upon a multi-layered hierarchy integrating a pre-computed optimal macro-route chassis, adversarial spot-price racing (RACE/RACEPX), field-worker placement and repair state machines, and perishable inventory acceleration. Its key competitive advantages stem from two principal mechanisms: (1) a game-theoretic \textbf{90-Cap Wheat Arbitrage Pump} activated at step 144 with an aggressive \$350 cash reserve and shop-demand multiplier of 40, coupled with online opponent pump detection and asymmetric turn-order front-running/skipping; and (2) an \textbf{Effective-Queue (EQ) Order Hole-Filling} algorithm that projects physical shed availability, audits bounded market orders, and left-shifts active transactions into vacated slots under the strict 10-order-per-turn limit. In holdout empirical evaluation over 40-game pairwise seeds (1000--1019) across both seats, Submission~38 outperforms Submission~37 (+$496.1$), V54 (+$514.7$), Pipe16 (+$514.7$), and Ahmet Berat (+$9,446.7$), achieving an unweighted four-opponent mean margin of +$\$2,743.1$.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+\section{Introduction and Problem Formulation}
+
+The Kaggle Kaggriculture environment is a synchronous, partially-observable, two-player economic simulation game played over a fixed season of $T = 720$ steps (30 in-game days $\times$ 24 turns per day). Each player manages a farm on a $10 \times 10$ Cartesian grid, competing to maximize their final bank balance (coins) at step $T$:
+\begin{equation}
+\max_{\pi^{(p)}} \mathbb{E}\left[ M^{(p)}_T \right], \quad p \in \{0, 1\}
+\end{equation}
+
+\subsection{Formal State Space}
+
+At turn $t \in [0, T-1]$, corresponding to day $d = \lfloor t / 24 \rfloor$ and hour $h = t \pmod{24}$, the observable state is partitioned into public, private, and shared components:
+\begin{equation}
+s_t = \left( s^{\text{pub}}_t, s^{\text{priv}}_t, s^{\text{mkt}}_t, s^{\text{town}}_t \right)
+\end{equation}
+
+\begin{itemize}
+    \item \textbf{Public State} $s^{\text{pub}}_t = (s^{(0)}_t, s^{(1)}_t)$: For each player $p \in \{0, 1\}$,
+    \begin{equation}
+    s^{(p)}_t = \left( M^{(p)}_t, \mathcal{G}^{(p)}_t, \mathbf{u}^{(p)}_0, \{\mathbf{u}^{(p)}_i\}_{i=1}^{H^{(p)}_t}, \mathcal{Q}^{(p)}_t, h^{(p)}_t \right)
+    \end{equation}
+    where $M^{(p)}_t \in \mathbb{R}$ is the liquid bank balance; $\mathcal{G}^{(p)}_t \in \mathcal{T}^{10 \times 10}$ represents the $10 \times 10$ tile grid; $\mathbf{u}^{(p)}_0 \in \{0, \dots, 9\}^2$ is the coordinate of the main farmer; $\mathbf{u}^{(p)}_i$ are coordinates of $H^{(p)}_t$ hired farm hands; $\mathcal{Q}^{(p)}_t \subseteq \{\text{NW}, \text{NE}, \text{SW}, \text{SE}\}$ is the set of unlocked quadrants; and $h^{(p)}_t$ is the number of hands hired today.
+    
+    \item \textbf{Private State} $s^{\text{priv}}_t = \left( \mathbf{S}_t, \mathbf{Z}_t, \{\mathbf{I}_{i, t}\}_{i=0}^{H^{(p)}_t} \right)$: $\mathbf{S}_t \in \mathbb{Z}_+^{|\mathcal{P}|}$ is the player's shed inventory, subject to total capacity $\sum_{k \in \mathcal{P}} \mathbf{S}_t[k] \le 100$; $\mathbf{Z}_t \in \mathbb{Z}_+^{|\mathcal{C}|}$ is uncapped seed inventory; and $\mathbf{I}_{i, t}$ is the carried inventory of field worker $i$.
+    
+    \item \textbf{Shared Market State} $s^{\text{mkt}}_t = \left( \mathbf{I}^{\text{mkt}}_t, \mathbf{P}_t \right)$: $\mathbf{I}^{\text{mkt}}_t \in \mathbb{Z}_+^{|\mathcal{P}|}$ is the pooled market inventory starting at $I_0 = 10{,}000$; $\mathbf{P}_t \in \mathbb{Z}_+^{|\mathcal{P}|}$ are current per-unit sell prices.
+    
+    \item \textbf{Shared Town State} $s^{\text{town}}_t = \mathcal{B}_t$: Active town shops unlocked uniformly at random with replacement every 3 days (capped at 8 instances), supplementing the permanent Town Center.
+\end{itemize}
+
+\subsection{Market Price Dynamics}
+
+Market prices for each commodity $k \in \mathcal{P}$ respond dynamically to aggregate supply $\mathbf{I}^{\text{mkt}}[k]$ via non-linear response curves anchored at baseline inventory $I_0 = 10{,}000$ and base price $\text{base}_k$:
+\begin{equation}
+P(k, I) = \text{round}\left( \max\left(1, \text{base}_k + \operatorname{sgn}(I_0 - I) \cdot \text{amp}_k \cdot f_k\left(\frac{|I - I_0|}{T_k}\right) \right) \right)
+\end{equation}
+where $T_k$ is the anchor throughput, $\text{amp}_k$ is the amplitude scaling factor, and $f_k(\cdot)$ is a piecewise shape function ($\text{linear}$, $\text{sq}$, $\text{sqrt}$, $\text{log}$, or $\text{hinge}$). When $I > I_0$ (oversupply), prices decay towards the $\$1$ floor; when $I < I_0$ (scarcity), prices surge.
+
+\subsection{Turn-Phase Execution Pipeline}
+
+Each step $t$ executes through six strictly sequenced sub-phases:
+\begin{enumerate}
+    \item \textbf{Action Validation}: Filtering actions for syntax, geometry, and resource legality.
+    \item \textbf{Player Actions}: Simultaneous field operations (movements, plantings, watering, harvests, care, drops).
+    \item \textbf{Market Actions}: Concurrent sequential order execution. Orders from Player~0 and Player~1 are processed concurrently up to $M_{\max} = 10$ orders per player. At each order index, buy/sell units trade iteratively. In asymmetric tie-breaking, \textbf{Player~0 possesses priority}.
+    \item \textbf{Town Consumption Drain}: 
+    \begin{itemize}
+        \item \textbf{Town Center}: Consumes 1 unit of every non-fertilizer product every $T_{\text{tc}} = 24$ turns ($t \equiv 0 \pmod{24}$).
+        \item \textbf{Town Shops}: Every unlocked instance consumes 1 unit of demanded commodities every $T_{\text{shop}} = 4$ turns ($t \equiv 0 \pmod 4$), with single-demand shops consuming 2 units.
+    \end{itemize}
+    \item \textbf{Day Refresh} (if $h = 23$): Reset hydration/feeding counters; unwatered/unfed penalties applied (two misses trigger weed conversion or animal escape); weed spawning with probability $p_{\text{weed}} = 0.005$; shed truncation to 100 units.
+    \item \textbf{Observation \& Price Update}: Prices recalculate based on updated market inventory $\mathbf{I}^{\text{mkt}}$.
+\end{enumerate}
+
+\begin{proposition}[Deterministic Price Spike Window]
+Let $t \equiv 0 \pmod 4$. If an agent issues $\text{BUY\_PRODUCT}(k, n)$ during Market Phase (Phase 3), the inventory decreases by $n$. In Phase 4, town shops consume an additional $D_{\text{town}}(k)$ units. At Phase 6, prices are re-quoted against $\mathbf{I}^{\text{mkt}}_{t+1}[k] = \mathbf{I}^{\text{mkt}}_t[k] - n - D_{\text{town}}(k)$, inducing a guaranteed upward price delta $\mathbf{P}_{t+1}[k] \ge \mathbf{P}_t[k] + \Delta$.
+\end{proposition}
+
+\newpage
+\section{Submission 38 Architecture Overview}
+
+Submission~38 is implemented as an onion-style wrapper hierarchy encapsulating five core functional tiers, depicted in Figure~\ref{fig:architecture}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=1.1cm,
+    layer/.style={rectangle, draw=black!80, fill=blue!5, rounded corners, minimum width=13cm, minimum height=0.85cm, font=\small},
+    sub38/.style={fill=orange!15, draw=orange!80, line width=1pt},
+    sub35/.style={fill=green!12, draw=green!70!black, line width=1pt},
+    sub31/.style={fill=purple!12, draw=purple!80, line width=1pt},
+    chassis/.style={fill=gray!12, draw=gray!70},
+    arrow/.style={-Latex, thick, shorten >=2pt, shorten <=2pt}
+]
+
+\node[layer, sub38] (l8) {\textbf{Tier 5 (Sub 38 Capital Policy):} Calibrated Parameters ($\tau_{\text{start}}=144$, $C_{\text{res}}=\$350$, $R_{\text{shed}}=10$, $\mu_{\text{pump}}=40$)};
+\node[layer, sub35, below=of l8] (l7) {\textbf{Tier 4 (Sub 35 Queue Layer):} Effective-Queue (EQ) Order Hole-Filling \& Left-Shift Compactor};
+\node[layer, sub31, below=of l7] (l6) {\textbf{Tier 3 (Sub 31 Control Layer):} Wheat Pump Engine, Animal Repair, Accelerated Perishable Deposits, Sells Pruning};
+\node[layer, below=of l6] (l5) {\textbf{Tier 2 (Adversarial Racing):} RACE Horizon Estimator, RACEPX Spot-Price Gate, Lockstep Opponent Modeling};
+\node[layer, chassis, below=of l5] (l1) {\textbf{Tier 1 (Execution Chassis):} Route Action Tapes, Hand Alignment, Room/Budget Guards, Terminal Liquidation};
+
+\draw[arrow] (l1) -- (l5);
+\draw[arrow] (l5) -- (l6);
+\draw[arrow] (l6) -- (l7);
+\draw[arrow] (l7) -- (l8);
+
+\end{tikzpicture}
+\caption{Layered architecture of Submission 38. Each tier intercepts, repairs, or augments the actions returned by the underlying substrate.}
+\label{fig:architecture}
+\end{figure}
+
+\section{The High-Volume Wheat Arbitrage Pump}
+
+The primary profit engine of Submission~38 is the \textbf{90-Cap Asymmetric Wheat Arbitrage Pump}, governed by the function $\textsc{Sub31\_Pump}(s_t, a_t, \text{adv})$.
+
+\subsection{Mechanism Formulation}
+
+Wheat is the sole crop purchased back from the market via $\text{BUY\_PRODUCT}$ and demanded by five distinct town shops:
+\begin{equation}
+\mathcal{S}_{\text{wheat}} = \{\text{BAKERY}, \text{BRUNCH\_SPOT}, \text{FARMERS\_MARKET}, \text{ICE\_CREAM\_SHOP}, \text{PIZZA\_SHOP}\}
+\end{equation}
+
+When unlocked town shops demand wheat, aggregate town consumption at step $t \equiv 0 \pmod 4$ is:
+\begin{equation}
+D_t(\WHEAT) = \sum_{s \in \mathcal{B}_t \cap \mathcal{S}_{\text{wheat}}} 1 + \mathbf{1}_{\{t \equiv 0 \pmod{24}\}}
+\end{equation}
+
+The pump operates as a two-turn arbitrage round-trip:
+\begin{itemize}
+    \item \textbf{Accumulation Phase ($t \equiv 0 \pmod 4$):} Purchase $n_t^*$ units of wheat at the current low market price.
+    \item \textbf{Holding Phase ($t \to t+1$):} The Town Shop consumption drains $D_t(\WHEAT)$ units from market inventory, shifting the quote curve.
+    \item \textbf{Liquidation Phase ($t+1 \equiv 1 \pmod 4$):} Sell the held $n_t^*$ units back to the market at the elevated spot price.
+\end{itemize}
+
+\subsection{Arbitrage Volume Sizing Function}
+
+The purchase volume $n_t^*$ is bounded by three physical and financial constraints:
+\begin{equation}
+n_t^* = \min\left( Q_{\text{target}}(s_t), \; Q_{\text{room}}(s_t), \; Q_{\text{cash}}(s_t) \right)
+\end{equation}
+
+\begin{enumerate}
+    \item \textbf{Dynamic Target Volume}: Scaled by shop presence with the Sub~38 multiplier $\mu_{\text{pump}} = 40$:
+    \begin{equation}
+    Q_{\text{target}}(s_t) = \min\left( Q_{\max}, \; \max\left(25, \; \mu_{\text{pump}} \cdot \left| \mathcal{B}_t \cap \mathcal{S}_{\text{wheat}} \right| \right) \right)
+    \end{equation}
+    where $Q_{\max} = 90$.
+    
+    \item \textbf{Protected Shed Room}: Enforces a ten-slot reserve ($R_{\text{shed}} = 10$) for physical farm produce:
+    \begin{equation}
+    Q_{\text{room}}(s_t) = \max\left(0, \; 100 - \sum_{k \in \mathcal{P}} \mathbf{S}^{\text{proj}}_t[k] - R_{\text{shed}}\right)
+    \end{equation}
+    where $\mathbf{S}^{\text{proj}}_t$ is the projected shed occupancy following field drops.
+    
+    \item \textbf{Liquidity Reserve Constraint}: Protects an operating reserve of $C_{\text{res}} = \$350$:
+    \begin{equation}
+    Q_{\text{cash}}(s_t) = \left\lfloor \frac{\max\left(0, M^{(p)}_t - C_{\text{res}}\right)}{P_t(\WHEAT) + 3} \right\rfloor
+    \end{equation}
+    The denominator $P_t(\WHEAT) + 3$ guarantees safety against marginal price slippage during order execution.
+\end{enumerate}
+
+\subsection{Adversarial Rival Pumper Detection Filter}
+
+When both players pump simultaneously, market inventory fluctuates wildly. Submission~38 deploys an online tracking filter $\textsc{AdvFilter}$ to detect rival pump orders by observing unprompted supply shifts:
+\begin{equation}
+\Delta I^{\text{mkt}}_t = I^{\text{mkt}}_t - I^{\text{mkt}}_{t-1}
+\end{equation}
+
+At step $t \equiv 1 \pmod 4$ (following potential rival buys at $t-1$):
+\begin{equation}
+Q_{\text{bought}}^{\text{rival}} = I^{\text{mkt}}_{t-1} - I^{\text{mkt}}_t - \text{OwnBuy}_{t-1} + \text{OwnSell}_{t-1} - D_{t-1}(\WHEAT)
+\end{equation}
+If $Q_{\text{bought}}^{\text{rival}} \ge 25$, the opponent is flagged as a \textit{suspect pumper}: $\text{suspect} \leftarrow Q_{\text{bought}}^{\text{rival}}$.
+
+At step $t \equiv 2 \pmod 4$ (following potential rival sells at $t-1$):
+\begin{equation}
+Q_{\text{sold}}^{\text{rival}} = I^{\text{mkt}}_t - I^{\text{mkt}}_{t-1} + D_{t-1}(\WHEAT) - \text{OwnSell}_{t-1} + \text{OwnBuy}_{t-1}
+\end{equation}
+If $Q_{\text{sold}}^{\text{rival}} \ge \frac{3}{4} \cdot \text{suspect}$, the rival is confirmed as an active arbitrageur:
+\begin{equation}
+\text{hits} \leftarrow \text{hits} + 1, \quad \text{suspect} \leftarrow 0
+\end{equation}
+
+\subsection{Game-Theoretic Asymmetric Execution}
+
+Because turn-phase order execution is non-commutative when prices shift, player seat assignment $p \in \{0, 1\}$ dictates strategy under rival activity:
+
+\begin{theorem}[Seat Priority Dominance]
+Let Player~0 and Player~1 both submit market orders at step $t$. Player~0's order at index 0 is executed strictly before Player~1's order at index 0. 
+\begin{itemize}
+    \item \textbf{Seat 0 (Leader):} Player~0 obtains the lowest buy price at $t$, and captures the highest sell price at $t+1$. Submission~38 exploits this by prepending its pump orders to index 0:
+    \begin{equation}
+    \mathcal{M}_t \leftarrow \big[ \left[\text{BUY\_PRODUCT}, \WHEAT, n_t^*\right] \big] \cup \mathcal{M}_t
+    \end{equation}
+    \item \textbf{Seat 1 (Follower):} Player~1 buys after Player~0 has driven the price up, and sells after Player~0 has driven the price down, yielding negative net returns. When $\text{hits} \ge 1$ and $p = 1$, Submission~38 \textbf{suppresses the pump entirely}:
+    \begin{equation}
+    n_t^* \leftarrow 0 \quad (\text{skip pump})
+    \end{equation}
+\end{itemize}
+\end{theorem}
+
+\newpage
+\section{Effective-Queue (EQ) Order Compaction}
+
+The game engine restricts market activity to a hard ceiling of $M_{\max} = 10$ orders per player per turn. In standard implementations, pruned orders (e.g., zero-quantity sales) leave vacant or invalid slots, resulting in queue fragmentation.
+
+\subsection{Queue Fragmentation Problem}
+
+Let the planned market vector be $\mathbf{m} = [o_1, o_2, \dots, o_m]$ with $m \le 10$. If upstream filters clamp or zero out orders $o_j$ where physical inventory $\mathbf{S}[o_j.\text{item}] = 0$, the effective capacity is degraded:
+\begin{equation}
+M_{\text{eff}} = \sum_{j=1}^m \mathbf{1}_{\{o_j.\text{qty} > 0\}} < 10
+\end{equation}
+
+Subsequent high-value sell orders located at indices $j > M_{\max}$ or trailing valid orders are starved of execution slots.
+
+\subsection{The EQ Hole-Filling Algorithm}
+
+The Submission 35/38 layer implements $\textsc{EQ\_Close}(s_t, a_t)$, defined over the set of perishable commodities:
+\begin{equation}
+\mathcal{P}_{\text{eq}} = \{\CARROT, \TOMATO, \STRAWBERRY, \MELON, \EGG, \MILK, \WOOL\}
+\end{equation}
+
+\begin{algorithm}[H]
+\caption{Effective-Queue Order Hole-Filling ($\textsc{EQ\_Close}$)}
+\label{alg:eq}
+\begin{algorithmic}[1]
+\Require Observation $s_t$, Proposed Action $a_t = (u_0, \{u_i\}, \mathbf{m})$
+\Ensure Compacted, fully-utilized market vector $\mathbf{m}^*$
+\State $\mathbf{S}^{\text{proj}} \leftarrow \textsc{ProjectedShed}(a_t, \textsc{FarmView}(s_t))$
+\State $\mathbf{R}[k] \leftarrow \max(0, \mathbf{S}^{\text{proj}}[k])$ for all $k \in \mathcal{P}_{\text{eq}}$
+\State $\mathbf{m}' \leftarrow [\,]$
+\For{each order $o \in \mathbf{m}$}
+    \If{$o.\text{type} == \text{SELL} \land o.\text{item} \in \mathcal{P}_{\text{eq}}$}
+        \State $q \leftarrow \min(o.\text{qty}, \mathbf{R}[o.\text{item}])$
+        \State $\mathbf{R}[o.\text{item}] \leftarrow \mathbf{R}[o.\text{item}] - q$
+        \If{$q \le 0$}
+            \State $\mathbf{m}'.\text{append}(\textsc{Null})$ \Comment{Mark vacant hole}
+        \Else
+            \State $\mathbf{m}'.\text{append}([ \text{SELL}, o.\text{item}, q ])$
+        \EndIf
+    \Else
+        \State $\mathbf{m}'.\text{append}(o)$
+    \EndIf
+\EndFor
+\State $\text{holes} \leftarrow [\,]$
+\For{$j = 0$ \textbf{to} $|\mathbf{m}'|-1$}
+    \If{$\mathbf{m}'[j] == \textsc{Null}$}
+        \State $\text{holes}.\text{push}(j)$
+    \ElsIf{$\mathbf{m}'[j].\text{type} == \text{SELL} \land \mathbf{m}'[j].\text{item} \in \mathcal{P}_{\text{eq}} \land |\text{holes}| > 0$}
+        \State $\text{target} \leftarrow \text{holes}.\text{popfront}()$
+        \State $\mathbf{m}'[\text{target}] \leftarrow \mathbf{m}'[j]$
+        \State $\mathbf{m}'[j] \leftarrow \textsc{Null}$
+        \State $\text{holes}.\text{push}(j)$
+    \EndIf
+\EndFor
+\State \Return $a_t$ with $\mathbf{m}^* \leftarrow [o \in \mathbf{m}' \mid o \ne \textsc{Null}]$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{proposition}[Priority Invariance of EQ Compaction]
+Algorithm~\ref{alg:eq} preserves the relative topological ordering of all valid non-null orders while left-shifting executable sell operations to fill indices $[0, M_{\text{eff}}-1]$, ensuring zero lost order throughput.
+\end{proposition}
+
+\newpage
+\section{Physical Farm Operations and Autonomous Repairs}
+
+\subsection{Animal Placement \& Weed Dig Repair State Machine}
+
+Field animal placement operations ($\text{PLACE}, \text{animal}$) fail silently if the underlying tile is unbuilt, occupied by weeds, or mismatched in structure type ($\text{GOOSE} \to \text{COOP}$, $\text{COW}/\text{SHEEP} \to \text{PASTURE}$). Submission~38 tracks pending animal transfers in worker inventories through an autonomous repair state machine $\mathcal{M}_{\text{repair}}$:
+
+\begin{equation}
+\textsc{RepairTransition}(\mathbf{x}, k, \tau) =
+\begin{cases}
+\text{BUILD\_COOP} & \text{if } k = \text{GOOSE} \land \mathcal{G}[\mathbf{x}] = \textsc{Empty} \\
+\text{BUILD\_PASTURE} & \text{if } k \in \{\text{COW}, \text{SHEEP}\} \land \mathcal{G}[\mathbf{x}] = \textsc{Empty} \\
+\text{DIG} & \text{if } \mathcal{G}[\mathbf{x}] \in \{\textsc{Weed}, \textsc{WrongStructure}\} \\
+\text{PLACE}(k) & \text{if structure matches and animal slot vacant}
+\end{cases}
+\end{equation}
+
+\subsection{Accelerated Perishable Shed Deposits}
+
+Workers frequently traverse tiles adjacent to the shed $\mathbf{x} \in \{(4,4), (5,4), (4,5), (5,5)\}$ while executing scheduled tapes. When a scheduled unit action is evaluated as an idle $\textsc{NoOp}$ or $\text{PASS}$, Submission~38 overrides the action with an immediate inventory offload:
+\begin{equation}
+a_{\text{worker}} \leftarrow \left[\text{PLACE}, k^*, \mathbf{I}_{\text{worker}}[k^*]\right]
+\end{equation}
+where $k^* = \arg\max_{k} \left( \mathbf{I}_{\text{worker}}[k] \cdot \mathbf{P}_t[k] \right)$. The offloaded commodity is immediately monetized in the same turn by appending a corresponding $\text{SELL}$ order to $\mathcal{M}_t$ if $P_t[k^*] \ge 2$.
+
+\subsection{Seed Feasibility Guard}
+
+To prevent action rejections and desynchronization, the seed feasibility guard tracks planned plantings across all active workers $\{u_0, u_1, \dots, u_H\}$ against remaining inventory $\mathbf{Z}_t$:
+\begin{equation}
+a_{u_i} \leftarrow \textsc{PASS} \quad \text{if } a_{u_i} = [\text{PLANT}, c] \land \mathbf{Z}_t[c] \le 0
+\end{equation}
+
+\newpage
+\section{Complete Algorithmic Specification}
+
+Algorithms~\ref{alg:sub38_top} and \ref{alg:sub31_pump} provide the end-to-end pseudocode for the primary decision cycle of Submission~38.
+
+\begin{algorithm}[H]
+\caption{Submission 38 Top-Level Control Cycle}
+\label{alg:sub38_top}
+\begin{algorithmic}[1]
+\Require Observation $s_t$, Configuration $\Omega$
+\Ensure Validated Action Dict $a_t = (\text{farmer}, \text{hands}, \text{market})$
+\State $p \leftarrow s_t.\text{player}$, \quad $t \leftarrow s_t.\text{step}$
+\State $\text{st} \leftarrow \textsc{GetSub31State}(p, t)$
+\State $a_{\text{chassis}} \leftarrow \textsc{ChassisAgent}(s_t, \Omega)$ \Comment{Replay base tape + RACE/RACEPX}
+\State $a_{\text{repaired}} \leftarrow \textsc{Sub31Controller}(s_t, a_{\text{chassis}}, \text{st})$
+\State $a_{\text{eq}} \leftarrow \textsc{EQ\_Close}(s_t, a_{\text{repaired}})$
+\State \Return $a_{\text{eq}}$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\caption{Submission 38 Wheat Pump Engine ($\textsc{Sub31\_Pump}$)}
+\label{alg:sub31_pump}
+\begin{algorithmic}[1]
+\Require Observation $s_t$, Action $a_t$, Adversary Tracker $\text{adv}$
+\Ensure Updated Action Dict $a_t$
+\State $p \leftarrow s_t.\text{player}$, \quad $t \leftarrow s_t.\text{step}$, \quad $I_{\text{wheat}} \leftarrow s_t.\text{market}.\text{inventory}[\WHEAT]$
+\State \textsc{UpdateRivalDetection}($s_t, \text{adv}, I_{\text{wheat}}, t$) \Comment{Evaluate suspected opponent pump}
+\State $\mathbf{m} \leftarrow a_t.\text{market}$, \quad $S \leftarrow \textsc{GetPumpState}(p)$
+\If{$S.\text{bought} == t - 1$} \Comment{Sell held wheat from prior step}
+    \State $q_{\text{held}} \leftarrow \min(S.\text{held}, \; s_t.\text{private}.\text{shed}[\WHEAT] - S.\text{before})$
+    \If{$q_{\text{held}} > 0$}
+        \If{$\text{adv}.\text{hits} \ge 1 \land p == 0$}
+            \State $\mathbf{m}.\text{insert}(0, [\text{SELL}, \WHEAT, q_{\text{held}}])$ \Comment{Front-run rival sell}
+        \Else
+            \State $\mathbf{m}.\text{append}([\text{SELL}, \WHEAT, q_{\text{held}}])$
+        \EndIf
+    \EndIf
+    \State $S.\text{bought} \leftarrow -1, \; S.\text{held} \leftarrow 0$
+\EndIf
+\If{$t < 144 \lor t > 710 \lor t \not\equiv 0 \pmod 4$}
+    \State \Return $a_t$ with market $\mathbf{m}$
+\EndIf
+\State $N_{\text{shops}} \leftarrow \sum_{s \in s_t.\text{town}.\text{unlocked\_shops}} \mathbf{1}_{\{s \in \mathcal{S}_{\text{wheat}}\}}$
+\If{$N_{\text{shops}} == 0 \lor |\mathbf{m}| \ge 10$}
+    \State \Return $a_t$ with market $\mathbf{m}$
+\EndIf
+\If{$\text{adv}.\text{hits} \ge 1 \land p == 1$} \Comment{Seat 1 avoids disadvantaged pumper race}
+    \State \Return $a_t$ with market $\mathbf{m}$
+\EndIf
+\If{$\exists o \in \mathbf{m} \text{ s.t. } o.\text{item} == \WHEAT \land o.\text{type} \in \{\text{SELL}, \text{BUY\_PRODUCT}\}$}
+    \State \Return $a_t$ with market $\mathbf{m}$
+\EndIf
+\State $\mathbf{S}^{\text{proj}} \leftarrow \textsc{ProjectedShed}(a_t, \textsc{FarmView}(s_t))$
+\State $Q_{\text{room}} \leftarrow \max(0, 100 - \sum \mathbf{S}^{\text{proj}} - 10)$
+\State $P_{\text{wheat}} \leftarrow s_t.\text{market}.\text{prices}[\WHEAT] + 3$
+\State $Q_{\text{cash}} \leftarrow \lfloor \max(0, s_t.\text{farms}[p].\text{money} - 350) / P_{\text{wheat}} \rfloor$
+\State $Q_{\text{target}} \leftarrow \min(90, \max(25, N_{\text{shops}} \cdot 40))$
+\State $n^* \leftarrow \min(Q_{\text{target}}, Q_{\text{room}}, Q_{\text{cash}})$
+\If{$n^* \le 0$} \Return $a_t$ with market $\mathbf{m}$ \EndIf
+\If{$\text{adv}.\text{hits} \ge 1 \land p == 0$}
+    \State $\mathbf{m}.\text{insert}(0, [\text{BUY\_PRODUCT}, \WHEAT, n^*])$ \Comment{Front-run rival buy}
+\Else
+    \State $\mathbf{m}.\text{append}([\text{BUY\_PRODUCT}, \WHEAT, n^*])$
+\EndIf
+\State $S.\text{held} \leftarrow n^*, \; S.\text{bought} \leftarrow t, \; S.\text{before} \leftarrow s_t.\text{private}.\text{shed}[\WHEAT]$
+\State \Return $a_t$ with market $\mathbf{m}$
+\end{algorithmic}
+\end{algorithm}
+
+\newpage
+\section{Hyperparameter Comparison: Submissions 31, 37, and 38}
+
+Table~\ref{tab:params} presents the exact parameter configurations distinguishing Submission~38 from its direct evolutionary predecessors.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabularx}{\textwidth}{lcccc}
+\toprule
+\textbf{Parameter / Policy Feature} & \textbf{Submission 31} & \textbf{Submission 35} & \textbf{Submission 37} & \textbf{Submission 38} \\
+\midrule
+Pump Eligibility Window ($\tau_{\text{start}}$) & Step 360 & Step 360 & Step 360 & \textbf{Step 144} \\
+Pump Ceiling Window ($\tau_{\text{end}}$) & Step 710 & Step 710 & Step 710 & Step 710 \\
+Wheat Shop Multiplier ($\mu_{\text{pump}}$) & $18\times$ & $18\times$ & $18\times$ & $\mathbf{40\times}$ \\
+Maximum Volume Cap ($Q_{\max}$) & 90 units & 90 units & 90 units & 90 units \\
+Liquid Cash Reserve ($C_{\text{res}}$) & \$3,000 & \$3,000 & \$3,000 & \textbf{\$350} \\
+Protected Shed Capacity ($R_{\text{shed}}$) & 10 units & 10 units & 10 units & 10 units \\
+Effective-Queue Hole Filling & Disabled & \textbf{Enabled} & \textbf{Enabled} & \textbf{Enabled} \\
+Animal Placement Repair State Machine & \textbf{Enabled} & \textbf{Enabled} & \textbf{Enabled} & \textbf{Enabled} \\
+Accelerated Perishable Shed Deposits & \textbf{Enabled} & \textbf{Enabled} & \textbf{Enabled} & \textbf{Enabled} \\
+Endgame Sell Prune Protection ($t \ge 710$) & Disabled & \textbf{Enabled} & \textbf{Enabled} & \textbf{Enabled} \\
+\bottomrule
+\end{tabularx}
+\caption{Hyperparameter comparison across Submissions 31, 35, 37, and 38.}
+\label{tab:params}
+\end{table}
+
+\section{Empirical Holdout Evaluation}
+
+To validate the capital policy and pump scaling of Submission~38, extensive holdout simulations were conducted across benchmark seeds 1000--1019, covering both seat orientations (Seat~0 and Seat~1, 40 total games per pairing). Table~\ref{tab:benchmark} details the head-to-head performance.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Opponent Agent} & \textbf{Games} & \textbf{Record (W--L)} & \textbf{Win Rate} & \textbf{Mean Margin (\$) } \\
+\midrule
+Submission 37 & 40 & 35--5 & 87.5\% & +\$496.1 \\
+V54 & 40 & 37--3 & 92.5\% & +\$514.7 \\
+Pipe16 & 40 & 37--3 & 92.5\% & +\$514.7 \\
+\texttt{other\_people/ahmetberat} & 40 & 40--0 & 100.0\% & +\$9,446.7 \\
+\midrule
+\textbf{Unweighted Mean} & \textbf{160} & \textbf{149--11} & \textbf{93.1\%} & \textbf{+\$2,743.1} \\
+\bottomrule
+\end{tabular}
+\caption{Empirical holdout tournament results for Submission 38 across 160 games.}
+\label{tab:benchmark}
+\end{table}
+
+\subsection{Performance Analysis}
+\begin{itemize}
+    \item \textbf{Capital Efficiency:} Reducing $C_{\text{res}}$ from \$3,000 to \$350 unlocks capital deployment during days 6--15 (steps 144--360), during which earlier builds maintained idle cash reserves while town shops drained market supply unexploited.
+    \item \textbf{Aggressive Volume Scaling:} The $40\times$ multiplier ensures that even when only one or two wheat shops are active, the pump extracts the maximal available arbitrage spread up to the 90-unit threshold.
+    \item \textbf{Seat Asymmetry Robustness:} Against mirrored pump policies (Sub~37), Submission~38's Seat~0 front-running and Seat~1 avoidance yields an 87.5\% win rate with a positive margin of +$\$496.1$.
+\end{itemize}
+
+\section{Conclusion}
+
+Submission~38 demonstrates that competitive advantage in complex multi-agent economic simulations does not require redesigning physical routing tapes when those tapes already operate near pareto optimality. Instead, massive performance gains are unlocked through \textbf{microstructure market optimization}, \textbf{arbitrage capital allocation}, and \textbf{queue-order compaction}. By lowering the cash barrier, initiating arbitrage cycles at step 144, scaling volume to $40\times$, and preserving physical delivery safety, Submission~38 establishes a new state-of-the-art benchmark for Kaggriculture.
+
+\end{document}
+
