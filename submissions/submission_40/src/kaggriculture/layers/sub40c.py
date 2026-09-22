@@ -18,8 +18,16 @@ del agent
 # crashing the episode.
 DEBUG = False
 
-_PUMP_FROM, _PUMP_TO, _PUMP_MAX = 144, 710, 90
+_PUMP_FROM, _PUMP_TO, _PUMP_MAX = 144, 710, 40
 _PUMP_ROOM = 10
+# Per-product sale floors as a fraction of base price. Premium goods with
+# linear/sq glut curves (MILK, STRAWBERRY, WOOL, MELON) crash to the $1 floor
+# on modest gluts, so selling them at 30% of base locks in crash prices
+# (loss ep.112014364: 246 STRAW @ $49 vs opp 81 @ $113; 188 MILK @ $55 vs
+# opp 121 @ $66). Staples with log/sqrt/hinge glut curves keep the old floor.
+_SALE_FLOOR_FRAC = {
+    'MILK': 0.65, 'STRAWBERRY': 0.65, 'WOOL': 0.55, 'MELON': 0.55,
+}
 _PUMP_CONSUMERS = ('BAKERY', 'BRUNCH_SPOT', 'FARMERS_MARKET', 'ICE_CREAM_SHOP', 'PIZZA_SHOP')
 _SUB39_ACCESS = ((4, 4), (5, 4), (4, 5), (5, 5))
 _EQ_ITEMS = frozenset(("CARROT", "TOMATO", "STRAWBERRY", "MELON", "EGG", "MILK", "WOOL"))
@@ -287,13 +295,14 @@ def _search_best_marginal_quantity(item, available_qty, current_inv, step, town_
 
         # Evaluate marginal viability:
         # 1. Capacity overflow (shed > 85) or Cash deficit (survival needs): always sell
-        # 2. Healthy marginal price: if p >= max(2, int(base_p * 0.30)), sell
+        # 2. Healthy marginal price: p >= per-product floor (premiums with
+        #    linear/sq glut curves hold out for drain recovery; staples keep 30%)
         # 3. Drain peak (%4 == 1) or end-of-season (>= 700): always sell
         # 4. Otherwise: price crashed, defer tail units for future town drain recovery
         if overhang >= q or deficit > total_rev:
             best_q = q
             best_v_exec = total_rev
-        elif p >= max(2, int(base_p * 0.30)):
+        elif p >= max(2, int(base_p * _SALE_FLOOR_FRAC.get(item, 0.30))):
             best_q = q
             best_v_exec = total_rev
         elif step % 4 == 1 or step >= 700:
@@ -397,11 +406,11 @@ def _optimize_wheat_volume(obs, st, seat, step, room, cash_limit):
         if q <= q_max:
             candidates.add(q)
 
-    q_opp_buy = int(round(st['rival_buy_hat'])) if conf > 0.2 else 0
-    q_opp_sell = int(round(st['rival_sell_hat'])) if conf > 0.2 else 0
-    if q_opp_buy <= 0 and conf >= 0.4:
-        q_opp_buy = 40
-        q_opp_sell = 40
+    q_opp_buy = int(round(st['rival_buy_hat'])) if conf > 0.5 else 0
+    q_opp_sell = int(round(st['rival_sell_hat'])) if conf > 0.5 else 0
+    # No phantom-rival fallback: assuming a 40/40 rival pump without strong
+    # evidence self-justifies entries vs opponents that never pump wheat
+    # (loss ep.112014364: opp bought 193 wheat all game while we bought 6548).
 
     best_q = 0
     best_score = 0.0
@@ -416,7 +425,10 @@ def _optimize_wheat_volume(obs, st, seat, step, room, cash_limit):
         downside = min(0.0, pi_active, pi_passive)
         score = expected_pi + 2.0 * downside
 
-        if score > best_score and expected_pi >= 1.0:
+        # Per-unit hurdle: a round trip must earn >= $1/unit ex ante, otherwise
+        # it burns queue slots and cash for churn (realized +$3.4/unit gross on
+        # 6548 units still lost the game on opportunity cost).
+        if score > best_score and expected_pi >= max(25.0, 1.0 * q):
             best_score = score
             best_q = q
 
@@ -954,6 +966,22 @@ def _sub40_controller(obs, action, st):
     # 7. Profit-Optimized Wheat Pump Entry
     can_pump = (step >= _PUMP_FROM and step <= _PUMP_TO and step % 4 == 0 and step % 24 != 0)
     has_wheat_order = any(len(o) >= 3 and o[1] == 'WHEAT' and o[0] in ('SELL', 'BUY_PRODUCT') for o in market)
+    # Real goods first: a wheat round trip costs queue slots and cash. While
+    # premium stock waits (or deferred crash sales are pending), pumping wheat
+    # crowds out the sales that actually win games (ep.112014364).
+    # Real goods first: a wheat round trip costs queue slots and cash. While
+    # premium stock waits (or deferred crash sales are pending), pumping wheat
+    # crowds out the sales that actually win games (ep.112014364).
+    _premium_waiting = 0
+    try:
+        _entry_stock = projected_shed(result, FarmView(obs))
+        _premium_waiting = sum(int(_entry_stock.get(p, 0) or 0) for p in ('MILK', 'WOOL', 'STRAWBERRY', 'MELON', 'EGG'))
+    except Exception:
+        _premium_waiting = 0
+    _has_deferred = bool(st.get('deferred_sales'))
+    if can_pump and (_has_deferred or _premium_waiting >= 15):
+        _SUB40C_REPORT['pump_skips'] += 1
+        can_pump = False
     if can_pump and len(market) < 10 and not has_wheat_order and st['bought_step'] == -1 and st['pending_unwind'] == 0 and st['requested_entry'] == 0:
         stock_proj = projected_shed(result, FarmView(obs))
         shed_reserve = _get_shed_reserve(step)
