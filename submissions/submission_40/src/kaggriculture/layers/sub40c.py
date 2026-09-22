@@ -1003,19 +1003,6 @@ def _sub40_controller(obs, action, st):
     return result
 
 
-def agent(observation, configuration=None):
-    st = _mpc_state(observation)
-    result = _SUB39_PARENT(observation, configuration)
-    try:
-        return _sub40_controller(observation, result, st)
-    except Exception:
-        _SUB40C_REPORT['mpc_errors'] += 1
-        if DEBUG:
-            # Development aid: surface the traceback this handler masks.
-            raise
-        return result
-
-
 # --- merged telemetry ---------------------------------------------------
 # Each stitched layer exports only its own report on `agent.telemetry`, so the
 # final export masked every parent counter: the legacy chain ends at
@@ -1040,11 +1027,26 @@ def _refresh_telemetry():
     """Nest parent-layer report dicts into the exported telemetry (idempotent)."""
     for _name, _report in _PARENT_TELEMETRY.items():
         _SUB40C_TELEMETRY[_name] = _report
-    agent.telemetry = _SUB40C_TELEMETRY
+    if 'agent' in globals():
+        globals()['agent'].telemetry = _SUB40C_TELEMETRY
     return _SUB40C_TELEMETRY
 
 
+def agent(observation, configuration=None):
+    st = _mpc_state(observation)
+    result = _SUB39_PARENT(observation, configuration)
+    try:
+        return _sub40_controller(observation, result, st)
+    except Exception:
+        _SUB40C_REPORT['mpc_errors'] += 1
+        if DEBUG:
+            # Development aid: surface the traceback this handler masks.
+            raise
+        return result
+
+
 agent.telemetry = _refresh_telemetry()
+
 
 
 
