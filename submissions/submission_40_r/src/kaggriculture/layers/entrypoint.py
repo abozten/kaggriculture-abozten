@@ -4,6 +4,7 @@ globals().update({k: v for k, v in vars(_base).items() if not k.startswith('__')
 from .bootstrap import DEBUG, _SUB39_PARENT, _SUB40C_REPORT
 from .state import _mpc_state
 from .controller import _sub40_controller
+from .season_policy import candidate_agent
 
 # KAGGLE_BODY_START
 # --- merged telemetry ---------------------------------------------------
@@ -35,7 +36,7 @@ def _refresh_telemetry():
     return _SUB40C_TELEMETRY
 
 
-def agent(observation, configuration=None):
+def legacy_agent(observation, configuration=None):
     st = _mpc_state(observation)
     result = _SUB39_PARENT(observation, configuration)
     try:
@@ -46,6 +47,15 @@ def agent(observation, configuration=None):
             # Development aid: surface the traceback this handler masks.
             raise
         return result
+
+
+USE_NEW_POLICY = False
+
+
+def agent(observation, configuration=None):
+    if USE_NEW_POLICY:
+        return candidate_agent(observation, configuration)
+    return legacy_agent(observation, configuration)
 
 
 agent.telemetry = _refresh_telemetry()

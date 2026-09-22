@@ -1,6 +1,6 @@
 """Submission 40 current layer: orders."""
 from .bootstrap import PRIORITY_CONFIRMED_PUMP_UNWIND, PRIORITY_SURVIVAL, _ALL_PRODUCTS, _EQ_ITEMS, _SUB40C_REPORT, _fib
-from .economics import _exact_market_price, _exact_sell_revenue, get_next_peak_step
+from .economics import _exact_buy_cost, _exact_buy_fill, _exact_market_price, _exact_sell_revenue, get_next_peak_step
 from .sales import _search_best_marginal_quantity
 
 # KAGGLE_BODY_START
@@ -24,23 +24,18 @@ def _exact_order_cost(o, bank, unlocked_quads, hires_today, market_inv, prices):
     elif op == 'BUY_PRODUCT':
         item = o[1] if len(o) > 1 else 'WHEAT'
         qty = int(o[2]) if len(o) > 2 else 1
-        if item == 'FERTILIZER':
-            return 100 * qty
-        else:
-            inv = int(market_inv.get(item, 10000))
-            cost = 0
-            for _ in range(qty):
-                cost += _exact_market_price(item, inv)
-                inv = max(0, inv - 1)
-            return cost
+        if item not in ('WHEAT', 'FERTILIZER'):
+            return float('inf')
+        return _exact_buy_cost(item, market_inv.get(item, 10000), qty)[0]
     return 0
 
 
-def _satisfy_funding_dependencies(selected, cash, unlocked_quads, hires_today, market_inv, prices):
+def _satisfy_funding_dependencies(selected, cash, unlocked_quads, hires_today, market_inv, prices, shed=None):
     running_bank = float(cash)
     curr_inv = dict(market_inv)
     curr_hires = int(hires_today)
     curr_quads = list(unlocked_quads)
+    curr_shed_count = sum((shed or {}).values())
 
     remaining = [list(o) for o in selected]
     final_sequence = []
@@ -55,14 +50,26 @@ def _satisfy_funding_dependencies(selected, cash, unlocked_quads, hires_today, m
                 rev, new_i = _exact_sell_revenue(order[1], curr_inv[order[1]], int(order[2]))
                 curr_inv[order[1]] = new_i
                 running_bank += rev
+                curr_shed_count = max(0, curr_shed_count - int(order[2]))
+            elif order[0] == 'BUY_PRODUCT' and len(order) >= 3 and order[1] in curr_inv:
+                spent, next_inv, filled = _exact_buy_fill(
+                    order[1], curr_inv[order[1]], int(order[2]),
+                    max(0, running_bank), max(0, 100 - curr_shed_count))
+                running_bank -= spent
+                curr_inv[order[1]] = next_inv
+                curr_shed_count += filled
+            elif order[0] == 'BUY_ANIMAL' and len(order) >= 3:
+                filled = min(int(order[2]), max(0, 100 - curr_shed_count))
+                running_bank -= _exact_order_cost(
+                    ['BUY_ANIMAL', order[1], filled], running_bank,
+                    curr_quads, curr_hires, curr_inv, prices)
+                curr_shed_count += filled
             else:
                 running_bank -= cost
                 if order[0] == 'HIRE':
                     curr_hires += 1
                 elif order[0] == 'BUY_LAND':
                     curr_quads.append("EXTRA")
-                elif order[0] == 'BUY_PRODUCT' and len(order) >= 3 and order[1] in curr_inv:
-                    curr_inv[order[1]] = max(0, curr_inv[order[1]] - int(order[2]))
         else:
             # Look for subsequent funding SELL in remaining orders
             sell_idx = next((i for i, o in enumerate(remaining) if o[0] == 'SELL'), None)
@@ -73,6 +80,7 @@ def _satisfy_funding_dependencies(selected, cash, unlocked_quads, hires_today, m
                     rev, new_i = _exact_sell_revenue(funding_sale[1], curr_inv[funding_sale[1]], int(funding_sale[2]))
                     curr_inv[funding_sale[1]] = new_i
                     running_bank += rev
+                    curr_shed_count = max(0, curr_shed_count - int(funding_sale[2]))
                 _SUB40C_REPORT['dependency_dag_edges'] += 1
             else:
                 # If cand is survival feed, NEVER DROP IT!
@@ -80,7 +88,12 @@ def _satisfy_funding_dependencies(selected, cash, unlocked_quads, hires_today, m
                 if is_survival:
                     order = remaining.pop(0)
                     final_sequence.append(order)
-                    running_bank -= cost
+                    spent, next_inv, filled = _exact_buy_fill(
+                        order[1], curr_inv[order[1]], int(order[2]),
+                        max(0, running_bank), max(0, 100 - curr_shed_count))
+                    running_bank -= spent
+                    curr_inv[order[1]] = next_inv
+                    curr_shed_count += filled
                 else:
                     # Infeasible discretionary purchase: prune order rather than allowing negative bank balance!
                     remaining.pop(0)
@@ -148,9 +161,7 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
             req = intent['qty']
             if req <= 0:
                 continue
-            if req >= 900 or step >= 710 or item not in _EQ_ITEMS:
-                valid_intents.append(intent)
-                continue
+            intent['liquidation'] = req >= 900
             avail = max(0, int(sell_stock.get(item, 0)))
             qty = min(req, avail)
             sell_stock[item] = avail - qty
@@ -180,7 +191,7 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
         elif op == 'BUY_PRODUCT' and item == 'WHEAT' and source == 'ROUTE':
             is_must = True
         # Route liquidation dump orders (req >= 900 or end of season)
-        elif op == 'SELL' and (req >= 900 or step >= 710):
+        elif op == 'SELL' and (intent.get('liquidation') or step >= 710):
             is_must = True
 
         if is_must:
@@ -232,10 +243,12 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
             state_bank += rev
             state_shed[m['item']] = max(0, state_shed.get(m['item'], 0) - m['qty'])
         elif m['op'] == 'BUY_PRODUCT' and m['item'] in state_market_inv:
-            cost = _exact_order_cost(m['raw_order'], state_bank, state_quads, state_hires, state_market_inv, prices)
+            cost, new_i, filled = _exact_buy_fill(
+                m['item'], state_market_inv[m['item']], m['qty'], max(0, state_bank),
+                max(0, 100 - sum(state_shed.values())))
             state_bank -= cost
-            state_market_inv[m['item']] = max(0, state_market_inv[m['item']] - m['qty'])
-            state_shed[m['item']] = state_shed.get(m['item'], 0) + m['qty']
+            state_market_inv[m['item']] = new_i
+            state_shed[m['item']] = state_shed.get(m['item'], 0) + filled
 
     # 7. Stateful Marginal Candidate Selection Loop
     intent_pool = [dict(i) for i in other_intents]
@@ -340,6 +353,18 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
             state_market_inv[item] = new_i
             state_bank += rev
             state_shed[item] = max(0, state_shed.get(item, 0) - qty)
+        elif op == 'BUY_PRODUCT' and item in state_market_inv:
+            spent, new_i, filled = _exact_buy_fill(
+                item, state_market_inv[item], qty, max(0, state_bank),
+                max(0, 100 - sum(state_shed.values())))
+            state_bank -= spent
+            state_market_inv[item] = new_i
+            state_shed[item] = state_shed.get(item, 0) + filled
+        elif op == 'BUY_ANIMAL':
+            filled = min(qty, max(0, 100 - sum(state_shed.values())))
+            state_bank -= _exact_order_cost(['BUY_ANIMAL', item, filled], state_bank,
+                                            state_quads, state_hires, state_market_inv, prices)
+            state_shed[item] = state_shed.get(item, 0) + filled
         else:
             cost = _exact_order_cost(best_candidate['order'], state_bank, state_quads, state_hires, state_market_inv, prices)
             state_bank -= cost
@@ -347,9 +372,6 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
                 state_hires += 1
             elif op == 'BUY_LAND':
                 state_quads.append('EXTRA')
-            elif op == 'BUY_PRODUCT':
-                state_market_inv[item] = max(0, state_market_inv[item] - qty)
-                state_shed[item] = state_shed.get(item, 0) + qty
 
         # Remove or reduce intent from pool
         chosen_intent = intent_pool[best_intent_idx]
@@ -403,6 +425,7 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
         hires_today=hires_today,
         market_inv=market_inv,
         prices=prices,
+        shed=projected_stock,
     )
 
     return final_orders[:10]

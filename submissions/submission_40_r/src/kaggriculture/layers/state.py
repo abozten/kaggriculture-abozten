@@ -13,6 +13,7 @@ def _mpc_state(obs):
             'prev_inv': {p: 10000 for p in _ALL_PRODUCTS},
             'prev_own_buys': {p: 0 for p in _ALL_PRODUCTS},
             'prev_own_sells': {p: 0 for p in _ALL_PRODUCTS},
+            'prev_shops': (),
             'rival_buy_hat': 0.0,
             'rival_sell_hat': 0.0,
             'flow_ema': {p: [0.0, 0.0, 0.0, 0.0] for p in _ALL_PRODUCTS},
@@ -46,7 +47,12 @@ def _sub40c_flow_update(obs, st):
             inv_prev = int(st['prev_inv'].get(item, 10000))
             own_buys = int(st['prev_own_buys'].get(item, 0))
             own_sells = int(st['prev_own_sells'].get(item, 0))
-            d_town = get_step_town_drain(item, prev_s, town_shops)
+            if own_buys or own_sells:
+                # Emitted orders are commitments, not confirmed fills. Field
+                # deposits and pickups make the shed delta ambiguous, so this
+                # observation cannot identify the rival's contribution.
+                continue
+            d_town = get_step_town_drain(item, prev_s, st['prev_shops'])
 
             # Reconstruct net rival flow (signed: positive = rival net sells, negative = rival net buys)
             rival_flow = (inv_now - inv_prev) - own_sells + own_buys + d_town
@@ -74,6 +80,7 @@ def _sub40c_flow_update(obs, st):
             st['confidence'] *= 0.85
 
     st['last_step'] = step
+    st['prev_shops'] = tuple(town_shops)
     for item in _ALL_PRODUCTS:
         st['prev_inv'][item] = int(curr_market_inv.get(item, 10000))
         st['prev_own_buys'][item] = 0

@@ -14,7 +14,7 @@ PKG = ROOT / "src" / "kaggriculture"
 DIST = ROOT / "dist"
 MODULES = (
     "bootstrap", "economics", "reserves", "state", "sales",
-    "liquidity", "pump", "orders", "controller", "entrypoint",
+    "liquidity", "pump", "orders", "controller", "season_policy", "entrypoint",
 )
 MARKER = "# KAGGLE_BODY_START\n"
 

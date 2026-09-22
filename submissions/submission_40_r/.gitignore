@@ -1,5 +1,8 @@
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.venv/
-dist/
+tools/cpp_bridge.dll
+economic_benchmark.jsonl
+floor_benchmark.jsonl
+holdout_economics.jsonl
+holdout_part_*.jsonl
+!search_manifest.json
+!profile_report.json
+search_results.jsonl

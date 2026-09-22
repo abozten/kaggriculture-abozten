@@ -47,6 +47,31 @@ def _exact_sell_revenue(item, inventory, qty, params=None):
     return rev, inv
 
 
+def _exact_buy_cost(item, inventory, qty, params=None):
+    """A BUY_PRODUCT unit is quoted at its post-buy inventory."""
+    inv = int(inventory)
+    cost = 0
+    for _ in range(max(0, int(qty))):
+        inv -= 1
+        cost += _exact_market_price(item, inv, params)
+    return cost, inv
+
+
+def _exact_buy_fill(item, inventory, requested, cash, room, params=None):
+    """Return the units an ordered market purchase can actually execute."""
+    inv = int(inventory)
+    spent = 0
+    filled = 0
+    for _ in range(max(0, min(int(requested), int(room)))):
+        price = _exact_market_price(item, inv - 1, params)
+        if spent + price > cash:
+            break
+        spent += price
+        inv -= 1
+        filled += 1
+    return spent, inv, filled
+
+
 def get_next_peak_step(step: int, strictly_future: bool = True) -> int:
     delta = (1 - step) % 4
     if strictly_future and delta == 0:

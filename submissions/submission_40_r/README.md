@@ -52,3 +52,31 @@ it to the legacy runtime in a single namespace. When editing a module, keep
 the development imports current and leave the marker in place.
 
 The fork is self-contained after the one-time split from `submission_40`.
+
+## Whole-season economics experiment
+
+The frozen comparison agent is `../submission_40/dist/main.py` (SHA-256 in
+`search_manifest.json`). `layers/season_policy.py` contains a separate
+whole-season candidate with five phase plans. Its selection switch in
+`layers/entrypoint.py` stays off until a paired holdout has a positive
+seed-clustered 95% lower bound on win-score improvement.
+
+The local search uses `rl/engine/core/sim.hpp` through a small C++ bridge. It
+executes the candidate and live opponent Python policies from C++ observations;
+the simulator controls every state transition. Build it on Windows with:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/build_cpp_bridge.ps1
+python tools/pack_kaggle.py
+python -m pytest -q
+python tools/economics_search.py --stage search --seeds 2
+python tools/economics_search.py --stage validation --seeds 100
+python tools/economics_search.py --stage holdout --seeds 125
+```
+
+Search results are resumable JSONL. The runner stops early when every seeded
+farm schedule loses its live baseline games by more than 50,000 coins. Use
+`python tools/benchmark_economics.py --seeds 10` for the narrower economic
+accounting comparison. `python tools/summarize_results.py` writes the paired
+results and artifact hash to `ECONOMICS_REPORT.md`. The C++ port remains local
+research code and is not part of the Kaggle archive.

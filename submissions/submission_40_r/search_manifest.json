@@ -1,0 +1,20 @@
+{
+  "engine": "rl/engine/core/sim.hpp",
+  "baseline": "submissions/submission_40/dist/main.py",
+  "baseline_sha256": "e2e1d7d0f75d08d1116b7d7d2dbe22b6e48377056770b3c9d808141b9d77316e",
+  "candidate": "submissions/submission_40_r/dist/main.py",
+  "candidate_sha256": "0fa9a2bb58f6d78b99710dacc884795a7fe2dbde9d19d6a52816e883e1251b40",
+  "candidate_policy_active": false,
+  "simulator_bridge": "tools/cpp_bridge.cpp; Python agent actions execute against C++ observations and exact C++ state transitions",
+  "seed_ranges": {
+    "search": "100000+",
+    "validation": "200000+",
+    "holdout": "300000+",
+    "economic_benchmark": "410000+"
+  },
+  "opponents": ["sub40", "sub39", "v54", "pipe16", "ahmetberat"],
+  "game_ceiling": 25000,
+  "stage_maxima": {"parity": 500, "search": 18000, "validation": 4000, "holdout": 2500},
+  "ranking": "win score, with ties worth 0.5; median margin breaks ties",
+  "promotion": "positive seed-clustered 95% bootstrap lower bound on paired holdout win score, no runtime failures"
+}

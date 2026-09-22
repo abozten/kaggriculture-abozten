@@ -13,14 +13,9 @@ DEBUG = False
 
 _PUMP_FROM, _PUMP_TO, _PUMP_MAX = 144, 710, 40
 _PUMP_ROOM = 10
-# Per-product sale floors as a fraction of base price. Premium goods with
-# linear/sq glut curves (MILK, STRAWBERRY, WOOL, MELON) crash to the $1 floor
-# on modest gluts, so selling them at 30% of base locks in crash prices
-# (loss ep.112014364: 246 STRAW @ $49 vs opp 81 @ $113; 188 MILK @ $55 vs
-# opp 121 @ $66). Staples with log/sqrt/hinge glut curves keep the old floor.
-_SALE_FLOOR_FRAC = {
-    'MILK': 0.65, 'STRAWBERRY': 0.65, 'WOOL': 0.55, 'MELON': 0.55,
-}
+# Premium floors above the standard 30% threshold strand supply until the
+# terminal dump. Paired live-opponent trials favored the standard threshold.
+_SALE_FLOOR_FRAC = {}
 _PUMP_CONSUMERS = ('BAKERY', 'BRUNCH_SPOT', 'FARMERS_MARKET', 'ICE_CREAM_SHOP', 'PIZZA_SHOP')
 _SUB39_ACCESS = ((4, 4), (5, 4), (4, 5), (5, 5))
 _EQ_ITEMS = frozenset(("CARROT", "TOMATO", "STRAWBERRY", "MELON", "EGG", "MILK", "WOOL"))

@@ -17,40 +17,24 @@ def _simulate_lockstep_round_trip(inv_start, q, q_opp_buy, q_opp_sell, d_town, s
     cost = 0
     n_buy = max(q, q_opp_buy)
     for i in range(n_buy):
-        if seat == 0 and i < q:
-            curr_inv -= 1
-            cost += _wheat_price(curr_inv, params)
-        if seat == 1 and i < q_opp_buy:
-            curr_inv -= 1
-        if seat == 1 and i < q:
-            curr_inv -= 1
-            cost += _wheat_price(curr_inv, params)
-        if seat == 0 and i < q_opp_buy:
-            curr_inv -= 1
+        ours = i < q
+        theirs = i < q_opp_buy
+        if ours:
+            cost += _wheat_price(curr_inv - 1, params)
+        curr_inv -= int(ours) + int(theirs)
 
     curr_inv -= d_town
 
     rev = 0
     n_sell = max(q, q_opp_sell)
     for i in range(n_sell):
-        if seat == 0 and i < q:
-            p = _wheat_price(curr_inv, params)
+        ours = i < q
+        theirs = i < q_opp_sell
+        p = _wheat_price(curr_inv, params)
+        if ours:
             rev += p
-            if p > 1:
-                curr_inv += 1
-        if seat == 1 and i < q_opp_sell:
-            p = _wheat_price(curr_inv, params)
-            if p > 1:
-                curr_inv += 1
-        if seat == 1 and i < q:
-            p = _wheat_price(curr_inv, params)
-            rev += p
-            if p > 1:
-                curr_inv += 1
-        if seat == 0 and i < q_opp_sell:
-            p = _wheat_price(curr_inv, params)
-            if p > 1:
-                curr_inv += 1
+        if p > 1:
+            curr_inv += int(ours) + int(theirs)
 
     return rev - cost
 
