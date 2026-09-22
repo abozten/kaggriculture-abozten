@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "submission-40-r"
+version = "0.1.0"
+requires-python = ">=3.10"
+description = "Modular Kaggriculture Submission 40 agent and Kaggle packer"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"kaggriculture.payloads" = ["*.b85"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
