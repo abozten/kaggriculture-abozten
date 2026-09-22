@@ -18,6 +18,12 @@ del agent
 # crashing the episode.
 DEBUG = False
 
+# LITE_MODE (Sub42 v4): market-only shadow controller. Worker sections
+# (repairs, accelerated deposits, seed guard) are skipped so farmer/hands are
+# byte-identical to the parent action; only the market queue is compiled.
+# Probe-proven: worker grafts perturb inventory-conditioned routing (escapes).
+LITE_MODE = True
+
 _PUMP_FROM, _PUMP_TO, _PUMP_MAX = 144, 710, 40
 _PUMP_ROOM = 10
 _PUMP_CONSUMERS = ('BAKERY', 'BRUNCH_SPOT', 'FARMERS_MARKET', 'ICE_CREAM_SHOP', 'PIZZA_SHOP')
@@ -646,8 +652,22 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
     # 6. Apply all MUST intents first to projected state
     selected = []
     for m in merged_must:
+        order = list(m['raw_order'])
+        if m['op'] == 'SELL' and m['item'] in state_market_inv:
+            # Structural fix: clamp to projected availability. The engine can
+            # only fill min(requested, available); booking phantom revenue for
+            # SELL 999 dumps corrupts every downstream selection in this compile.
+            avail_now = max(0, int(state_shed.get(m['item'], 0)))
+            qty = min(int(m['qty']), avail_now)
+            if qty <= 0:
+                _SUB40C_REPORT['must_zero_clamped'] = _SUB40C_REPORT.get('must_zero_clamped', 0) + 1
+                continue
+            if qty < int(m['qty']):
+                _SUB40C_REPORT['must_clamped'] = _SUB40C_REPORT.get('must_clamped', 0) + 1
+            order[2] = qty
+            m['qty'] = qty
         selected.append({
-            'order': list(m['raw_order']),
+            'order': order,
             'slot_idx': m['slot_idx'],
             'source': m.get('source'),
             'unwind': bool(m.get('unwind')),
@@ -681,7 +701,26 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
                 if avail <= 0:
                     continue
 
-                if item in _EQ_ITEMS:
+                if LITE_MODE or item not in _EQ_ITEMS:
+                    # Lite: execute at requested quantity clamped to availability.
+                    # No marginal deferral, no persistent deferred sales.
+                    q_exec = min(qty, avail)
+                    v_exec, _ = _exact_sell_revenue(item, state_market_inv[item], q_exec)
+                    val = float(v_exec) + 200.0 if item not in _EQ_ITEMS else float(v_exec) + 50.0
+                    if val > 0:
+                        if best_candidate is None or val > best_candidate['value']:
+                            best_candidate = {
+                                'order': ['SELL', item, q_exec],
+                                'item': item,
+                                'qty': q_exec,
+                                'value': val,
+                                'is_critical': (shed_count > 85 or state_bank < required_cash),
+                                'op': 'SELL',
+                                'slot_idx': intent['slot_idx'],
+                                'source': intent.get('source'),
+                            }
+                            best_intent_idx = idx
+                elif item in _EQ_ITEMS:
                     # Marginal quantity optimization
                     q_star, marginal_val, v_exec = _search_best_marginal_quantity(
                         item=item,
@@ -786,27 +825,30 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
             intent_pool.pop(best_intent_idx)
 
     # 8. Persistent Deferral: record remaining unselected produce sales with deadlines
+    # LITE_MODE: no deferred sales. Unselected intents simply drop; every sale
+    # executes at requested (availability-clamped) quantity when selected.
     deferred = []
-    next_peak_deadline = get_next_peak_step(step, strictly_future=False)
-    # A leftover produce sale is critical under the same test the selection
-    # loop applies to candidates (shed above cap or cash below required
-    # liquidity), evaluated on the final projected state. The split mirrors
-    # critical_admitted / optional_admitted so neither counter masks the other.
-    critical = sum(state_shed.values()) > 85 or state_bank < required_cash
-    for intent in intent_pool:
-        if intent['op'] == 'SELL' and intent['item'] in _EQ_ITEMS:
-            avail = max(0, int(state_shed.get(intent['item'], 0)))
-            if avail > 0:
-                deferred.append({
-                    'item': intent['item'],
-                    'qty': min(intent['qty'], avail),
-                    'step': step,
-                    'deadline': next_peak_deadline,
-                })
-                if critical:
-                    _SUB40C_REPORT['critical_deferred'] += 1
-                else:
-                    _SUB40C_REPORT['optional_deferred'] += 1
+    if not LITE_MODE:
+        next_peak_deadline = get_next_peak_step(step, strictly_future=False)
+        # A leftover produce sale is critical under the same test the selection
+        # loop applies to candidates (shed above cap or cash below required
+        # liquidity), evaluated on the final projected state. The split mirrors
+        # critical_admitted / optional_admitted so neither counter masks the other.
+        critical = sum(state_shed.values()) > 85 or state_bank < required_cash
+        for intent in intent_pool:
+            if intent['op'] == 'SELL' and intent['item'] in _EQ_ITEMS:
+                avail = max(0, int(state_shed.get(intent['item'], 0)))
+                if avail > 0:
+                    deferred.append({
+                        'item': intent['item'],
+                        'qty': min(intent['qty'], avail),
+                        'step': step,
+                        'deadline': next_peak_deadline,
+                    })
+                    if critical:
+                        _SUB40C_REPORT['critical_deferred'] += 1
+                    else:
+                        _SUB40C_REPORT['optional_deferred'] += 1
     st['deferred_sales'] = deferred
 
     # Sort selected by original slot_idx to preserve market slot topology
@@ -851,13 +893,28 @@ def _sub40_controller(obs, action, st):
     # 1. Update opponent flow tracking net of own fills and town drain
     _sub40c_flow_update(obs, st)
 
-    # 2. Field worker repairs & accelerated perishable offloading
-    positions = [farm['farmer'], *farm['hands']]
-    workers = [list(result.get('farmer') or ['PASS']), *[list(h) for h in result.get('hands') or []]]
-    workers += [['PASS']] * (len(positions) - len(workers))
+    if LITE_MODE:
+        # Market-only shadow: farmer/hands pass through byte-identical to the
+        # parent action. Worker surgery (repairs, accelerated deposits, seed
+        # guard) is skipped; downstream projections therefore operate on the
+        # parent's own worker plan. See sub42 layer notes.
+        result['farmer'] = list(action.get('farmer') or ['PASS'])
+        result['hands'] = [list(h) for h in action.get('hands') or []]
+        positions = [farm['farmer'], *farm['hands']]
+        workers = [list(result.get('farmer') or ['PASS']), *[list(h) for h in result.get('hands') or []]]
+        workers += [['PASS']] * (len(positions) - len(workers))
+        accelerated = {}
+    else:
+        # 2. Field worker repairs & accelerated perishable offloading
+        positions = [farm['farmer'], *farm['hands']]
+        workers = [list(result.get('farmer') or ['PASS']), *[list(h) for h in result.get('hands') or []]]
+        workers += [['PASS']] * (len(positions) - len(workers))
 
-    accelerated = {}
-    for actor in range(min(len(workers), len(positions))):
+        accelerated = {}
+    # LITE_MODE: the worker-surgery loop below is skipped entirely (empty
+    # iterator); farmer/hands stay exactly as the parent issued them.
+    _surgery_actors = range(min(len(workers), len(positions))) if not LITE_MODE else []
+    for actor in _surgery_actors:
         pos = tuple(positions[actor])
         command = workers[actor]
         tile = farm['tiles'][pos[1]][pos[0]]
@@ -903,16 +960,17 @@ def _sub40_controller(obs, action, st):
                     _SUB40C_REPORT['perishable_deposits'] += 1
                     break
 
-    # 3. Sequential Seed Feasibility Guard
-    remaining_seeds = dict(private['seeds'])
-    for actor, cmd in enumerate(workers):
-        if cmd and cmd[0] == 'PLANT' and len(cmd) > 1:
-            crop = cmd[1]
-            if remaining_seeds.get(crop, 0) > 0:
-                remaining_seeds[crop] -= 1
-            else:
-                workers[actor] = ['PASS']
-                _SUB40C_REPORT['seed_shortfalls'] += 1
+    # 3. Sequential Seed Feasibility Guard (skipped in LITE_MODE: parent owns workers)
+    if not LITE_MODE:
+        remaining_seeds = dict(private['seeds'])
+        for actor, cmd in enumerate(workers):
+            if cmd and cmd[0] == 'PLANT' and len(cmd) > 1:
+                crop = cmd[1]
+                if remaining_seeds.get(crop, 0) > 0:
+                    remaining_seeds[crop] -= 1
+                else:
+                    workers[actor] = ['PASS']
+                    _SUB40C_REPORT['seed_shortfalls'] += 1
 
     result['farmer'], result['hands'] = workers[0], workers[1:]
     market = [list(o) for o in (result.get('market') or [])]

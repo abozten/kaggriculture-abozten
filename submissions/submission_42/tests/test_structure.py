@@ -15,15 +15,21 @@ def test_current_layer_is_separate():
     assert any(isinstance(n, ast.FunctionDef) and n.name == "agent" for n in tree.body)
 
 
-def test_sub42_layer_is_override_only():
-    """The v1 worker graft must stay dead: no inventory interference."""
+def test_lite_mode_present():
+    p = ROOT / "src" / "kaggriculture" / "layers" / "sub40c.py"
+    src = p.read_text(encoding="utf-8")
+    assert "LITE_MODE = True" in src
+
+
+def test_sub42_layer_is_passthrough():
+    """Market-only shadow: sub42 must not touch workers, routes, or herd state."""
     p = ROOT / "src" / "kaggriculture" / "layers" / "sub42.py"
     tree = ast.parse(p.read_text(encoding="utf-8"))
     names = [n.name for n in tree.body if isinstance(n, ast.FunctionDef)]
-    assert "_sub42_route_override" in names
     assert names[-1] == "agent", f"Last function in sub42.py is {names[-1]}, expected 'agent'"
     src = p.read_text(encoding="utf-8")
     assert "_SUB40C_PARENT = agent" in src
-    for banned in ("PICKUP", "BUILD_PASTURE", "BUILD_COOP", '"FEED"', '"CARE"',
-                   "BUY_ANIMAL", "DIG", "_goose_census"):
-        assert banned not in src, f"surgery must not contain {banned} (probe-proven harmful)"
+    for banned in ("PICKUP", "BUILD_", '"FEED"', '"CARE"', "BUY_ANIMAL", "DIG",
+                   "router_state", "_V9_HERD", "players[", "_goose_census",
+                   "_sub42_route_override"):
+        assert banned not in src, f"sub42 must not contain {banned}"

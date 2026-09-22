@@ -4,9 +4,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Sub42 v3: route 9 -> 101 override + herd lock on egg-demand yarn boards.
-# Hash pinned on first green build below.
-EXPECTED_SHA256 = "88c40a8ba24df6853b0068d45f9bfd19b3dd5a79faf086751d4a2d25f87bca51"
+# Sub42 v4 (Sub40C-lite): market-only shadow controller. Workers frozen to the
+# parent action; MUST sells clamped to availability; no marginal deferral.
+EXPECTED_SHA256 = "e041c6f76b7a1f60ac196532c1a88b95ad7e80c7f689b29eca8e366e08cb9673"
 
 def test_bundle_matches_original_snapshot():
     subprocess.run([sys.executable, str(ROOT / "tools" / "build_submission.py")], check=True)
