@@ -82,6 +82,8 @@ def play(job):
         for k, v in (getattr(cand, "telemetry", {}) or {}).items():
             if isinstance(v, dict) and k.startswith("_"):
                 tel[k] = {kk: vv for kk, vv in v.items() if not isinstance(vv, dict)}
+            elif not isinstance(v, dict):
+                tel[k] = v
         return {"name": name, "margin": fmine["money"] - fopp["money"],
                 "money": fmine["money"], "opp": fopp["money"],
                 "live": dict(live), "markets": markets, "workers": workers,
@@ -119,6 +121,11 @@ def main():
     lite_tel = res["lite"].get("telemetry", {})
     for k, v in lite_tel.items():
         print("lite", k, v)
+    # Flat Sub40C counters (pump ledger, MUST clamps) live unprefixed.
+    for k in ("full", "lite"):
+        flat = {kk: vv for kk, vv in (res[k].get("telemetry") or {}).items()
+                if not kk.startswith("_") and not isinstance(vv, dict)}
+        print(k, "flat:", flat)
     # First divergence: lite vs legacy market with identical prior observations.
     # Observations are identical iff all previous markets were identical AND the
     # opponent tape is fixed AND engine deterministic on seed. Compare market
@@ -139,6 +146,19 @@ def main():
         print("WORKER-FIRST DIVERGENCE: lite invariant broken, discard experiment")
     elif wdiv:
         print("  (worker divergence follows market divergence: market-caused, allowed)")
+    # Full-vs-lite attribution: which steps carry the worker surgery and which
+    # carry compiler differences. Both streams vs lite, first 8 of each.
+    fm, fw = res["full"]["markets"], res["full"]["workers"]
+    fdivs = [t for t, (a, b) in enumerate(zip(fm, lm), start=1) if a != b][:8]
+    wdivs = [t for t, (a, b) in enumerate(zip(fw, lw), start=1) if a != b][:8]
+    print("full-vs-lite market-div steps (first 8):", fdivs)
+    for t in fdivs:
+        print("  step", t, "lite:", lm[t - 1][:300])
+        print("  step", t, "full:", fm[t - 1][:300])
+    print("full-vs-lite worker-div steps (first 8):", wdivs)
+    for t in wdivs:
+        print("  step", t, "lite:", lw[t - 1][:200])
+        print("  step", t, "full:", fw[t - 1][:200])
     json.dump({n: {k: v for k, v in r.items() if k not in ("markets", "workers")} for n, r in res.items()},
               open(os.path.join(SUB42, "diff_result.json"), "w"), indent=1)
     print("wrote diff_result.json")
