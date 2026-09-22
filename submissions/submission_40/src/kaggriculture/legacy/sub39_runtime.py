@@ -6039,7 +6039,9 @@ _RACE_HORIZON_CLONE = 9
 
 # ---- v44y: exact lockstep best-response SELL ordering against a detected clone ----
 _V44Y_HOST = [v for v in list(globals().values()) if callable(v)][-1]
-_V44Y_REORDER_GATE = False
+# A/B (scratch/ab40_gate_ab.py, 72 eps): exact tie vs lineage (18/18 pairs),
+# +3,185 mean paired gain vs non-lineage; gate the clone-only reorder on.
+_V44Y_REORDER_GATE = True
 _V44Y_REPORT = dict(v44y_reorder_turns=0, v44y_reorder_gain=0.0, v44y_errors=0)
 import itertools as _v44y_it
 

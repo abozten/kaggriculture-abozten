@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_SHA256 = "cb118d9e8627b677b13889ab6b04f8defb8b100db43980d12259582b7ee14511"
+EXPECTED_SHA256 = "66c91f0f593937e9d93dedfb9581b31468ea51f155cd788f6db189872a0c0875"
 
 def test_bundle_matches_original_snapshot():
     subprocess.run([sys.executable, str(ROOT / "tools" / "build_submission.py")], check=True)

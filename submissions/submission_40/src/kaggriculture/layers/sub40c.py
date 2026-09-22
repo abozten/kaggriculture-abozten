@@ -13,6 +13,11 @@ globals().update({k: v for k, v in vars(_base).items() if not k.startswith("__")
 _SUB39_PARENT = agent
 del agent
 
+# Re-raise masked layer errors during development. Keep False in the
+# competition build so a bad turn reverts to the parent action instead of
+# crashing the episode.
+DEBUG = False
+
 _PUMP_FROM, _PUMP_TO, _PUMP_MAX = 144, 710, 90
 _PUMP_ROOM = 10
 _PUMP_CONSUMERS = ('BAKERY', 'BRUNCH_SPOT', 'FARMERS_MARKET', 'ICE_CREAM_SHOP', 'PIZZA_SHOP')
@@ -589,6 +594,7 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
         # Confirmed pump unwind
         if op == 'SELL' and item == 'WHEAT' and st['pending_unwind'] > 0:
             is_must = True
+            intent['unwind'] = True
         # Survival feed: route BUY_PRODUCT WHEAT (NOT speculative pump entry!)
         elif op == 'BUY_PRODUCT' and item == 'WHEAT' and source == 'ROUTE':
             is_must = True
@@ -620,6 +626,12 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
     # Hard invariant assertion: NEVER truncate MUST_EXECUTE
     if len(merged_must) > 10:
         _SUB40C_REPORT['must_execute_overflow'] += 1
+        # The raise below aborts this layer's market (the agent falls back to
+        # the parent action), so every confirmed pump-unwind sell in the
+        # batch loses its slot -- count them as evictions. This is the sub40c
+        # counterpart of the legacy `_force_unwind` eviction counter.
+        _SUB40C_REPORT['unwind_evictions'] += sum(
+            1 for m in merged_must if m.get('unwind'))
         raise RuntimeError(f"MUST_EXECUTE exceeds market capacity: {len(merged_must)} > 10")
 
     _SUB40C_REPORT['must_execute_count'] += len(merged_must)
@@ -631,6 +643,7 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
             'order': list(m['raw_order']),
             'slot_idx': m['slot_idx'],
             'source': m.get('source'),
+            'unwind': bool(m.get('unwind')),
         })
         if m['op'] == 'SELL' and m['item'] in state_market_inv:
             rev, new_i = _exact_sell_revenue(m['item'], state_market_inv[m['item']], m['qty'])
@@ -768,6 +781,11 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
     # 8. Persistent Deferral: record remaining unselected produce sales with deadlines
     deferred = []
     next_peak_deadline = get_next_peak_step(step, strictly_future=False)
+    # A leftover produce sale is critical under the same test the selection
+    # loop applies to candidates (shed above cap or cash below required
+    # liquidity), evaluated on the final projected state. The split mirrors
+    # critical_admitted / optional_admitted so neither counter masks the other.
+    critical = sum(state_shed.values()) > 85 or state_bank < required_cash
     for intent in intent_pool:
         if intent['op'] == 'SELL' and intent['item'] in _EQ_ITEMS:
             avail = max(0, int(state_shed.get(intent['item'], 0)))
@@ -778,7 +796,10 @@ def _sub40c_compile_orders(raw_market, projected_stock, step, prices, market_inv
                     'step': step,
                     'deadline': next_peak_deadline,
                 })
-                _SUB40C_REPORT['optional_deferred'] += 1
+                if critical:
+                    _SUB40C_REPORT['critical_deferred'] += 1
+                else:
+                    _SUB40C_REPORT['optional_deferred'] += 1
     st['deferred_sales'] = deferred
 
     # Sort selected by original slot_idx to preserve market slot topology
@@ -989,10 +1010,41 @@ def agent(observation, configuration=None):
         return _sub40_controller(observation, result, st)
     except Exception:
         _SUB40C_REPORT['mpc_errors'] += 1
+        if DEBUG:
+            # Development aid: surface the traceback this handler masks.
+            raise
         return result
 
 
-agent.telemetry = _SUB40C_REPORT
+# --- merged telemetry ---------------------------------------------------
+# Each stitched layer exports only its own report on `agent.telemetry`, so the
+# final export masked every parent counter: the legacy chain ends at
+# `_ALT_REPORT`, and intermediate reports such as `_V44Y_REPORT` hang off
+# their own wrappers. Capture live references to the module-level report
+# dicts -- they are mutated in place and never rebound -- and nest them under
+# their names inside this layer's exported report. This layer's counters stay
+# flat on top (the exported object identity is unchanged, so import-time
+# readers such as overlay_main keep working); parent layers become reachable
+# as e.g. telemetry['_V44Y_REPORT']['v44y_reorder_turns'].
+_PARENT_TELEMETRY = {
+    _name: _value
+    for _name, _value in globals().items()
+    if _name.lower().endswith(("_report", "_stats"))
+    and isinstance(_value, dict)
+    and _value is not _SUB40C_REPORT
+}
+_SUB40C_TELEMETRY = _SUB40C_REPORT
+
+
+def _refresh_telemetry():
+    """Nest parent-layer report dicts into the exported telemetry (idempotent)."""
+    for _name, _report in _PARENT_TELEMETRY.items():
+        _SUB40C_TELEMETRY[_name] = _report
+    agent.telemetry = _SUB40C_TELEMETRY
+    return _SUB40C_TELEMETRY
+
+
+agent.telemetry = _refresh_telemetry()
 
 
 
