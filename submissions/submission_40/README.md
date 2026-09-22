@@ -1,11 +1,43 @@
-# Submission 40
+# Kaggriculture agent — context-safe refactor
 
-Stateful Marginal Economic Compiler with Priority Invariance & Microstructure Optimization:
+This repository is a behavior-preserving first decomposition of the uploaded monolith.
 
-- **Stateful Marginal Economic Compiler**: Replaces ad-hoc queue insertions and priority-inverting slot shifts with an explicit priority taxonomy (MUST > CRITICAL > OPTIONAL).
-- **Strict Priority Invariance**: Survival feed (`BUY_PRODUCT WHEAT`), confirmed pump unwind (`SELL WHEAT`), and critical worker hiring are guaranteed execution slots (MUST level) and cannot be starved or evicted by speculative orders.
-- **Liquidity-Aware Dependency DAG**: Sequences sell orders before buy/hire orders within the 10-slot limit to monetize inventory and unlock cash for downstream critical actions in the same turn.
-- **Exact Micro-Simulation of Town Drain**: Models integer price curve dynamics and multi-step town shop consumption windows to maximize realized VWAP efficiency.
-- **Two-Stage Pump Entry Fill Reconciliation**: Tracks requested versus actual filled wheat volume and manages partial unwind state machines safely.
-- **Infeasible Discretionary Buy Pruning**: Protects cash reserves and prevents negative bank balances from unexecuted sales or market price shocks.
-- **Sub-24 Opening Guard**: Preserves calibrated early-game wheat washes and guarantees the $1,034 cash threshold required for step-25 hiring.
+## What changed
+
+- The two giant encoded payloads are external data files, not Python source.
+- Historical behavior through Submission 39 lives in `src/kaggriculture/legacy/sub39_runtime.py`.
+- The current Sub40C MPC/controller layer lives separately in `src/kaggriculture/layers/sub40c.py`.
+- `tools/build_submission.py` reconstructs a single-file Kaggle `dist/main.py`.
+- The initial generated submission is required to match the uploaded source exactly:
+  `cb118d9e8627b677b13889ab6b04f8defb8b100db43980d12259582b7ee14511`.
+- Structural maps are generated without asking an LLM to read the monolith.
+
+## Daily workflow
+
+```bash
+python -m pytest
+python tools/build_submission.py
+python tools/analyze_monolith.py
+```
+
+For local imports:
+
+```bash
+PYTHONPATH=src python -c "from kaggriculture import agent; print(agent)"
+```
+
+## Why the legacy runtime is still large
+
+The original file repeatedly captures and redefines `agent` and also uses `exec(...)`
+blocks that mutate the shared global namespace. Splitting historical sections into
+independent Python modules immediately can change late-bound global lookup behavior.
+
+So the safe sequence is:
+
+1. externalize opaque data,
+2. isolate the actively edited final layer,
+3. lock exact build equivalence,
+4. then extract current logic behind explicit interfaces,
+5. only later untangle historical wrappers.
+
+See `AGENTS.md` and `src/kaggriculture/mpc/README.md`.
