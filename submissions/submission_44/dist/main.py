@@ -7751,6 +7751,10 @@ _SUB44_REPORT = {
     'lite_games': 0,
     'early_sale_orders': 0,
     'early_sale_units': 0,
+    'milk_early_units': 0,
+    'milk_early_rev': 0,
+    'milk_min_marginal_p': 999999,
+    'milk_early_rejected_units': 0,
 }
 
 _SUB44_OPENING = {}
@@ -7783,7 +7787,36 @@ def agent(observation, configuration=None):
         if len(orders) >= 10:
             break
         qty = int(shed.get(item, 0))
-        if qty > 0 and item not in planned and prices[item] >= base_price * floor:
+        if qty <= 0 or item in planned:
+            continue
+        threshold = max(base_price * floor, 140 if item == 'MILK' else 0)
+        if item == 'MILK':
+            inv = int(observation['market']['inventory'].get(item, 10000))
+            q_safe = 0
+            sale_rev = 0
+            min_p = 999999
+            for q in range(1, qty + 1):
+                p = _exact_market_price(item, inv)
+                if p < threshold:
+                    break
+                q_safe = q
+                sale_rev += p
+                if p < min_p:
+                    min_p = p
+                if p > 1:
+                    inv += 1
+            if q_safe > 0:
+                orders.append(['SELL', item, q_safe])
+                _SUB44_REPORT['early_sale_orders'] += 1
+                _SUB44_REPORT['early_sale_units'] += q_safe
+                _SUB44_REPORT['milk_early_units'] += q_safe
+                _SUB44_REPORT['milk_early_rev'] += sale_rev
+                if min_p < _SUB44_REPORT['milk_min_marginal_p']:
+                    _SUB44_REPORT['milk_min_marginal_p'] = min_p
+                rejected = qty - q_safe
+                if rejected > 0:
+                    _SUB44_REPORT['milk_early_rejected_units'] += rejected
+        elif prices[item] >= threshold:
             orders.append(['SELL', item, qty])
             _SUB44_REPORT['early_sale_orders'] += 1
             _SUB44_REPORT['early_sale_units'] += qty

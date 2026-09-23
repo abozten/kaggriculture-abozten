@@ -4,8 +4,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-# Sub44 opening-conditioned sale candidate over frozen Sub42.
-EXPECTED_SHA256 = "181e40b6e9c420e878a0701d0e9eb9b1947cb3fe8949210cca604bca3f0ba71d"
+# Sub44 opening-conditioned sale candidate over frozen Sub42 with sequential milk hurdle.
+EXPECTED_SHA256 = "30decdcafe15e1fcdbe235ace19f9a937ee61864c5c352f64a7dd8e3e981a41f"
 
 def test_bundle_matches_original_snapshot():
     subprocess.run([sys.executable, str(ROOT / "tools" / "build_submission.py")], check=True)
