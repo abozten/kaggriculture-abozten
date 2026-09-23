@@ -7832,7 +7832,8 @@ _RL_CONTEXT_PARENT_ROUTER = _IMPL.chassis.router
 def _rl_context_router(observation, step, state):
     route = _RL_CONTEXT_PARENT_ROUTER(observation, step, state)
     if step == 144 and route == 105:
-        shops = tuple(observation['town']['unlocked_shops'][:2])
+        town = _get(observation, 'town', {}) or {}
+        shops = tuple((_get(town, 'unlocked_shops', []) or [])[:2])
         target = _RL_CONTEXT_POLICY.get(shops)
         if target is not None:
             state['route'] = target

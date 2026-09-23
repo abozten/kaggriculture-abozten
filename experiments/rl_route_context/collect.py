@@ -19,6 +19,8 @@ from cpp_bridge import CppGame  # noqa: E402
 from economics_search import load_agent  # noqa: E402
 
 BASE = ROOT / "submissions/submission_44/dist/main.py"
+SOURCE_ROUTE = 105
+TARGET_ROUTE = 107
 OPPONENTS = {
     "v54": ROOT / "other_people/v54/main.py",
     "v50": ROOT / "other_people/v50/main.py",
@@ -37,8 +39,10 @@ def play(seed: int, seat: int, opponent: str, target: int | None):
         route = parent_router(obs, step, state)
         if step == 144:
             seen["source"] = route
-            seen["shops"] = tuple(obs["town"]["unlocked_shops"][:2])
-            if target is not None and route == 105:
+            town = obs.get("town", {}) if isinstance(obs, dict) else getattr(obs, "town", {})
+            shops = town.get("unlocked_shops", []) if hasattr(town, "get") else getattr(town, "unlocked_shops", [])
+            seen["shops"] = tuple((shops or [])[:2])
+            if target is not None and route == SOURCE_ROUTE:
                 state["route"] = target
                 return target
         return route
@@ -61,13 +65,35 @@ def play(seed: int, seat: int, opponent: str, target: int | None):
 def select(scan: Path, min_context_seeds: int, seeds_per_context: int, max_contexts: int):
     by_shops = defaultdict(list)
     for line in scan.read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
         row = json.loads(line)
-        if row["route"] == 105:
+        if row["route"] == SOURCE_ROUTE:
             by_shops[tuple(row["shops"])].append(row["seed"])
-    eligible = [(shops, sorted(set(seeds))) for shops, seeds in by_shops.items()
-                if len(set(seeds)) >= min_context_seeds]
+    eligible = [
+        (shops, sorted(set(seeds)))
+        for shops, seeds in by_shops.items()
+        if len(set(seeds)) >= min_context_seeds
+    ]
     eligible.sort(key=lambda x: (-len(x[1]), x[0]))
     return [(shops, seeds[:seeds_per_context]) for shops, seeds in eligible[:max_contexts]]
+
+
+def _load_existing(path: Path, base_hash: str):
+    if not path.exists():
+        return []
+    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x]
+    stale = [i for i, row in enumerate(rows) if row.get("base_sha256") != base_hash]
+    if stale:
+        raise SystemExit(
+            f"{path} contains {len(stale)} row(s) from a different or unknown base build; "
+            "use a fresh --out file instead of mixing experiments"
+        )
+    return rows
+
+
+def _cell_key(shops, seed, seat, opponent, target=TARGET_ROUTE):
+    return tuple(shops), seed, seat, opponent, SOURCE_ROUTE, target
 
 
 def main():
@@ -80,36 +106,54 @@ def main():
     ap.add_argument("--opponents", nargs="+", choices=OPPONENTS, default=["v54", "v50", "sub39"])
     ap.add_argument("--seats", nargs="+", type=int, choices=(0, 1), default=[0])
     args = ap.parse_args()
+
     contexts = select(args.scan, args.min_context_seeds, args.seeds_per_context, args.max_contexts)
     print("contexts", contexts, flush=True)
     if not contexts:
         raise SystemExit("No shop pair has enough seeds")
-    if args.out.exists():
-        rows = [json.loads(x) for x in args.out.read_text(encoding="utf-8").splitlines() if x]
-    else:
-        rows = []
-    existing = {(r["seed"], r["seat"], r["opponent"]) for r in rows}
+
     base_hash = hashlib.sha256(BASE.read_bytes()).hexdigest()
+    rows = _load_existing(args.out, base_hash)
+    existing = {
+        _cell_key(r["shops"], r["seed"], r["seat"], r["opponent"], r.get("target", TARGET_ROUTE))
+        for r in rows
+    }
+
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("a", encoding="utf-8", buffering=1) as f:
         for shops, seeds in contexts:
             for seed in seeds:
                 for opponent in args.opponents:
                     for seat in args.seats:
-                        key = seed, seat, opponent
+                        key = _cell_key(shops, seed, seat, opponent)
                         if key in existing:
                             continue
+
                         baseline, before, errors0 = play(seed, seat, opponent, None)
-                        candidate, after, errors1 = play(seed, seat, opponent, 107)
-                        assert before == after, (key, before, after)
-                        if before["source"] != 105:
-                            print(f"skip {key}: source route {before['source']}", flush=True)
+                        candidate, after, errors1 = play(seed, seat, opponent, TARGET_ROUTE)
+                        if before != after:
+                            raise RuntimeError(f"paired runs diverged before intervention for {key}: {before!r} != {after!r}")
+                        if before.get("source") != SOURCE_ROUTE:
+                            print(f"skip {key}: source route {before.get('source')}", flush=True)
                             continue
-                        row = {"seed": seed, "seat": seat, "opponent": opponent,
-                               "shops": before["shops"], "source": 105, "target": 107,
-                               "baseline_margin": baseline, "candidate_margin": candidate,
-                               "delta": candidate - baseline, "mpc_errors": [errors0, errors1],
-                               "base_sha256": base_hash}
+                        if tuple(before.get("shops", ())) != tuple(shops):
+                            raise RuntimeError(
+                                f"scan/runtime shop mismatch for {key}: selected {shops!r}, observed {before.get('shops')!r}"
+                            )
+
+                        row = {
+                            "seed": seed,
+                            "seat": seat,
+                            "opponent": opponent,
+                            "shops": before["shops"],
+                            "source": SOURCE_ROUTE,
+                            "target": TARGET_ROUTE,
+                            "baseline_margin": baseline,
+                            "candidate_margin": candidate,
+                            "delta": candidate - baseline,
+                            "mpc_errors": [errors0, errors1],
+                            "base_sha256": base_hash,
+                        }
                         f.write(json.dumps(row, separators=(", ", ":")) + "\n")
                         existing.add(key)
                 print(f"shops={shops} seed={seed} pairs={len(existing)}", flush=True)
