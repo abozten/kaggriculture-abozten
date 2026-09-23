@@ -26,3 +26,15 @@ def test_modular_entrypoint_imports():
         assert hasattr(kaggriculture.agent, "telemetry")
     finally:
         sys.path.pop(0)
+
+def test_packed_tar_archive():
+    import tarfile
+    subprocess.run([sys.executable, str(ROOT / "tools" / "pack_submission.py")], check=True)
+    tar_path = ROOT / "dist" / "submission.tar.gz"
+    assert tar_path.exists()
+    with tarfile.open(tar_path, "r:gz") as tar:
+        names = tar.getnames()
+        assert names == ["main.py"]
+        content = tar.extractfile("main.py").read()
+        assert hashlib.sha256(content).hexdigest() == EXPECTED_SHA256
+
