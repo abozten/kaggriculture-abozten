@@ -1,7 +1,7 @@
 import importlib.util
 from pathlib import Path
 
-PATH = Path('/mnt/data/main_fixed.py')
+PATH = Path(__file__).resolve().parent / 'main.py'
 
 
 def load_module():

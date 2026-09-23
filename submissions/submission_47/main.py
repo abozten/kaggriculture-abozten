@@ -7789,6 +7789,22 @@ def _sub44_safe_sale(item, qty, threshold, inventory):
     return q_safe, revenue, min_price
 
 
+# Ordered-shop route bandit, trained on paired C++ bridge returns.
+_RL_CONTEXT_POLICY = {('BAKERY', 'ICE_CREAM_SHOP'): 107, ('ICE_CREAM_SHOP', 'BAKERY'): 107, ('SMOOTHIE_SHOP', 'FARMERS_MARKET'): 107, ('SMOOTHIE_SHOP', 'ICE_CREAM_SHOP'): 107}
+_RL_CONTEXT_PARENT_ROUTER = _IMPL.chassis.router
+def _rl_context_router(observation, step, state):
+    route = _RL_CONTEXT_PARENT_ROUTER(observation, step, state)
+    if step == 144 and route == 105:
+        town = _get(observation, 'town', {}) or {}
+        shops = tuple((_get(town, 'unlocked_shops', []) or [])[:2])
+        target = _RL_CONTEXT_POLICY.get(shops)
+        if target is not None:
+            state['route'] = target
+            return target
+    return route
+_IMPL.chassis.router = _rl_context_router
+
+
 def agent(observation, configuration=None):
     result = _SUB40C_PARENT(observation, configuration)
     try:
@@ -7860,18 +7876,3 @@ def agent(observation, configuration=None):
 
 agent.telemetry = _refresh_telemetry()
 agent.telemetry["_SUB44_REPORT"] = _SUB44_REPORT
-
-# Ordered-shop route bandit, trained on paired C++ bridge returns.
-_RL_CONTEXT_POLICY = {('BAKERY', 'ICE_CREAM_SHOP'): 107, ('ICE_CREAM_SHOP', 'BAKERY'): 107, ('SMOOTHIE_SHOP', 'FARMERS_MARKET'): 107, ('SMOOTHIE_SHOP', 'ICE_CREAM_SHOP'): 107}
-_RL_CONTEXT_PARENT_ROUTER = _IMPL.chassis.router
-def _rl_context_router(observation, step, state):
-    route = _RL_CONTEXT_PARENT_ROUTER(observation, step, state)
-    if step == 144 and route == 105:
-        town = _get(observation, 'town', {}) or {}
-        shops = tuple((_get(town, 'unlocked_shops', []) or [])[:2])
-        target = _RL_CONTEXT_POLICY.get(shops)
-        if target is not None:
-            state['route'] = target
-            return target
-    return route
-_IMPL.chassis.router = _rl_context_router
