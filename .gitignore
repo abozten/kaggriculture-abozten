@@ -28,4 +28,5 @@ scratch/*
 replays/*
 artifacts/*
 submissions/submission_*/*.log
-submissions/submission_*/*.b85
+*.b85
+
