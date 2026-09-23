@@ -1,0 +1,18 @@
+{"variant": "route101", "opponent": "sub39", "seed": 700, "seat": 0, "parent_route": 107, "ours": 85785.0, "theirs": 86215.0, "margin": -430.0, "seconds": 13.8, "mpc_errors": 0}
+{"variant": "route101", "opponent": "sub39", "seed": 700, "seat": 1, "parent_route": 107, "ours": 85833.0, "theirs": 86267.0, "margin": -434.0, "seconds": 13.4, "mpc_errors": 0}
+{"variant": "route101", "opponent": "sub39", "seed": 900, "seat": 0, "parent_route": 105, "ours": 70050.0, "theirs": 69495.0, "margin": 555.0, "seconds": 14.1, "mpc_errors": 0}
+{"variant": "route101", "opponent": "sub39", "seed": 900, "seat": 1, "parent_route": 105, "ours": 69915.0, "theirs": 69945.0, "margin": -30.0, "seconds": 15.3, "mpc_errors": 0}
+{"variant": "route101", "opponent": "sub39", "seed": 5000, "seat": 0, "parent_route": 9, "route_changed": true, "ours": 123043.0, "theirs": 133654.0, "margin": -10611.0, "seconds": 15.8, "mpc_errors": 0}
+{"variant": "route101", "opponent": "sub39", "seed": 5000, "seat": 1, "parent_route": 9, "route_changed": true, "ours": 122923.0, "theirs": 133796.0, "margin": -10873.0, "seconds": 17.0, "mpc_errors": 0}
+{"variant": "marginal", "opponent": "sub39", "seed": 700, "seat": 0, "ours": 83742.0, "theirs": 83959.0, "margin": -217.0, "seconds": 17.6, "mpc_errors": 0}
+{"variant": "marginal", "opponent": "sub39", "seed": 700, "seat": 1, "ours": 83745.0, "theirs": 84028.0, "margin": -283.0, "seconds": 15.4, "mpc_errors": 0}
+{"variant": "marginal", "opponent": "sub39", "seed": 900, "seat": 0, "ours": 69658.0, "theirs": 69601.0, "margin": 57.0, "seconds": 15.2, "mpc_errors": 0}
+{"variant": "marginal", "opponent": "sub39", "seed": 900, "seat": 1, "ours": 69611.0, "theirs": 69841.0, "margin": -230.0, "seconds": 16.2, "mpc_errors": 0}
+{"variant": "route3", "opponent": "sub39", "seed": 5000, "seat": 0, "parent_route": 9, "shops": ["YARN_STORE", "SMOOTHIE_SHOP"], "route_changed": true, "ours": 104434.0, "theirs": 106758.0, "margin": -2324.0, "seconds": 17.1, "mpc_errors": 0}
+{"variant": "marginal", "opponent": "sub39", "seed": 5000, "seat": 0, "ours": 103851.0, "theirs": 105275.0, "margin": -1424.0, "seconds": 17.1, "mpc_errors": 0}
+{"variant": "route3", "opponent": "sub39", "seed": 5000, "seat": 1, "parent_route": 9, "shops": ["YARN_STORE", "SMOOTHIE_SHOP"], "route_changed": true, "ours": 104450.0, "theirs": 106739.0, "margin": -2289.0, "seconds": 16.7, "mpc_errors": 0}
+{"variant": "marginal", "opponent": "sub39", "seed": 5000, "seat": 1, "ours": 104094.0, "theirs": 105057.0, "margin": -963.0, "seconds": 16.2, "mpc_errors": 0}
+{"variant": "route101", "opponent": "v54", "seed": 5000, "seat": 0, "parent_route": 9, "shops": ["YARN_STORE", "SMOOTHIE_SHOP"], "route_changed": true, "ours": 122756.0, "theirs": 133628.0, "margin": -10872.0, "seconds": 14.9, "mpc_errors": 0}
+{"variant": "route101", "opponent": "v54", "seed": 5000, "seat": 1, "parent_route": 9, "shops": ["YARN_STORE", "SMOOTHIE_SHOP"], "route_changed": true, "ours": 122756.0, "theirs": 133628.0, "margin": -10872.0, "seconds": 15.6, "mpc_errors": 0}
+{"variant": "marginal", "opponent": "v54", "seed": 5000, "seat": 0, "ours": 103533.0, "theirs": 105437.0, "margin": -1904.0, "seconds": 15.0, "mpc_errors": 0}
+{"variant": "marginal", "opponent": "v54", "seed": 5000, "seat": 1, "ours": 103533.0, "theirs": 105437.0, "margin": -1904.0, "seconds": 15.4, "mpc_errors": 0}
