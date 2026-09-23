@@ -27,3 +27,5 @@ temp.csv
 scratch/*
 replays/*
 artifacts/*
+submissions/submission_*/*.log
+submissions/submission_*/*.b85
