@@ -9,6 +9,7 @@ from statistics import mean, median
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="+", type=Path)
+    ap.add_argument("--allow-incomplete", action="store_true", help="For an interrupted screen")
     args = ap.parse_args()
     cells = defaultdict(dict)
     for path in args.files:
@@ -21,15 +22,18 @@ def main():
             assert variant not in cells[key], f"duplicate {key} {variant}"
             cells[key][variant] = row["margin"]
     missing = [k for k, v in cells.items() if set(v) != {"sub44", "candidate"}]
-    if missing:
+    if missing and not args.allow_incomplete:
         raise SystemExit(f"Incomplete pairs: {missing[:5]}")
+    for key in missing:
+        del cells[key]
     by_opp = defaultdict(list)
     by_seed = defaultdict(list)
     for (seed, opponent, seat), pair in cells.items():
         delta = pair["candidate"] - pair["sub44"]
         by_opp[opponent].append(delta)
         by_seed[seed].append(delta)
-    result = {"cells": len(cells), "mean_delta": mean(v for a in by_opp.values() for v in a),
+    result = {"cells": len(cells), "incomplete_cells_skipped": len(missing),
+              "mean_delta": mean(v for a in by_opp.values() for v in a),
               "median_delta": median(v for a in by_opp.values() for v in a),
               "by_opponent": {k: {"n": len(v), "mean": mean(v), "negative": sum(x < 0 for x in v)}
                               for k, v in sorted(by_opp.items())},
