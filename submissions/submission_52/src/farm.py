@@ -7,7 +7,7 @@ plus a wheat/carrot filler) says what the farm should hold; `PLAN` is the step-1
 """
 import math
 import time
-from routing import Stop, Vehicle, solve, route_time, cost as route_cost, near_shed
+from routing import Stop, Vehicle, solve, route_time, cost as route_cost, near_shed, shortfall
 
 BOARD = 10
 SHED = ((4, 4), (5, 4), (4, 5), (5, 5))
@@ -34,13 +34,22 @@ HIRE_MARGIN = 2            # cash kept after a hire (feed is held back by the fo
 SALE_HAIRCUT = 0.8         # forecast sales at this share of today's price
 EXPECT_YIELD = {"CARROT": 3, "MELON": 5}
 WHEAT_YIELD = 4            # forecast: wheat per harvested tile (the rest of 5-6 is sold)
-EAGER_UNTIL = 11           # before this day animal products are collected at once (early cash)
-ROUTE_BUDGET = 0.6          # seconds, safety cap only (the solver is bounded by evaluations)
+ONGOING_EAGER = True       # pick tomato/strawberry as soon as they bear (held fruit decays past lifespan)
+EAGER_UNTIL = 30           # animal products are collected as soon as they exist (all season: holding caps yields and sells into the late crash)
+import os
+ROUTE_BUDGET = float(os.environ.get("SUB52_ROUTE_BUDGET", 5.0))   # seconds, safety cap (the solver is bounded by evaluations)
 STOLE = object()
 ROUTING = True             # daily VRP routes (routing.py) instead of greedy claims
 OP_VALUE = {"FEED": 6, "WATER": 3, "HARVEST": 3, "CARE": 2, "PLANT": 2, "PLACE": 6, "BUILD": 3,
             "FERTILIZE": 1.5, "COLLECT_FERTILIZER": 1, "DIG": 1}
 URGENT = 6
+GUARD_FROM = 14            # runtime guard (see Farm.guard)
+GUARD_FEED_ALL = 99        # off: one unfed night only costs the care bonus (sub 50 has ~120 a game)
+DROP_FROM = 15             # from this hour units unload so the end-of-day drop stays under the shed cap
+DROP_CAP = 85
+DUE_FEED = 14              # VRP soft deadlines (turn): feeding, and stops that die tonight if skipped
+DUE_DEADLY = 10
+PICK_MARGIN = {"WHEAT": 2, "FERTILIZER": 1}   # spare inputs taken at the shed (mid-day insertions)
 PACE = 0.45                # ops per unit-turn (the rest is walking), measured on local games
 MAX_UNITS = 16
 
@@ -178,7 +187,7 @@ def tile_ops(tile, day, hour, have_fert):
                 ops.append("WATER")
             y = tile.get("yield_units", 0)
             nxt = production_tonight(tile, day)
-            if y > 0 and (y + nxt > cap or ongoing_left(tile, day) == 0 or day >= LAST_DAY
+            if y > 0 and (ONGOING_EAGER or y + nxt > cap or ongoing_left(tile, day) == 0 or day >= LAST_DAY
                           or tile.get("max_lifespan_step", -1) >= 0 and (day + 1) * 24 >= tile["max_lifespan_step"]):
                 ops.append("HARVEST")
         else:
@@ -245,6 +254,26 @@ def next_op(ops, tile, inv, seeds_left):
     return None
 
 
+def stop_need(ops):
+    """Inputs a tile's ops consume."""
+    need = {}
+    for op in ops:
+        k = "WHEAT" if op == "FEED" else "FERTILIZER" if op == "FERTILIZE" else op[6:] if op.startswith("PLACE:") else None
+        if k:
+            need[k] = need.get(k, 0) + 1
+    return need
+
+
+def stop_gain(tile, ops):
+    """Inputs a tile's ops hand to the unit: collected fertilizer, harvested wheat."""
+    gain = {}
+    if "COLLECT_FERTILIZER" in ops:
+        gain["FERTILIZER"] = 1
+    if "HARVEST" in ops and isinstance(tile, dict) and tile.get("crop") == "WHEAT":
+        gain["WHEAT"] = tile.get("yield_units", 0)
+    return gain
+
+
 def urgency(tile, ops, hour):
     """2 = dies tonight if skipped; 1 = mandatory today and the day is running out; else 0."""
     if not isinstance(tile, dict):
@@ -273,6 +302,8 @@ class Farm:
         self.target = {}
         self.routes, self.route_n, self.route_key = {}, 1, (-1, -1, 0)
         self.buy_key, self.buy_plan = None, []
+        self.dropping = set()
+        self._why, self._target, self._last_move, self._last_target = "other", None, {}, {}
         self.day = -1
         self.log = {"hires": [0] * 30, "ops": [0] * 30, "moves": [0] * 30, "idle": [0] * 30, "by_op": [dict() for _ in range(30)]}
 
@@ -428,13 +459,25 @@ class Farm:
         return "CARROT" if f > 0 and ((x * 7 + y * 3) % 10) < f * 10 else "WHEAT"
 
     # ---- market ---------------------------------------------------------------
-    def market(self, obs, farm, private, jobs):
+    def market(self, obs, farm, private, jobs, actions=()):
         day, hour = obs["day"], obs["hour"]
         money = farm["money"]
-        shed = private["shed"]
+        shed = dict(private["shed"])
+        # goods units put into the shed this turn are in it before the market runs: sell them now
+        invs = private["inventories"]
+        for u, a in enumerate(actions):
+            inv = invs[u] if u < len(invs) else {}
+            if a and a[0] == "DROP":
+                for k, n in inv.items():
+                    if k in PRODUCTS:
+                        shed[k] = shed.get(k, 0) + n
+            elif a and a[0] == "PLACE" and len(a) > 2 and a[1] in PRODUCTS:
+                shed[a[1]] = shed.get(a[1], 0) + a[2]
         animals = sum(1 for row in farm["tiles"] for t in row if isinstance(t, dict) and t.get("animal"))
         animals += sum(1 for r in self.reserved.values() if r[0] == "animal" and r[2] <= day)
-        keep = {"WHEAT": 2 * animals + 2, "FERTILIZER": self.fert_need(farm, day + 1)}
+        today_fert = sum(1 for ops in jobs.values() if "FERTILIZE" in ops)             - sum(i.get("FERTILIZER", 0) for i in private["inventories"])
+        keep = {"WHEAT": animals + 2,              # one day of feed (more fills the 100-item shed)           # today's pending FERTILIZE ops too (else bought, sold, rebought)
+                "FERTILIZER": max(0, today_fert) + self.fert_need(farm, day + 1)}
         sells = []
         for it in PRODUCTS:
             q = shed.get(it, 0) - keep.get(it, 0)
@@ -443,7 +486,7 @@ class Farm:
             px = obs["market"]["prices"].get(it, 0)
             if q > 0 and px > 1:
                 sells.append((q * px, ["SELL", it, q]))
-        sells = [o for _, o in sorted(sells, reverse=True)][:4]
+        sells = [o for _, o in sorted(sells, reverse=True)]           # everything, every hour
         money += sum(o[2] * obs["market"]["prices"][o[1]] * 0.9 for o in sells)
         buys = list(self.buy_plan)
         spent = 0.0
@@ -457,7 +500,7 @@ class Farm:
             elif o[0] == "BUY_PRODUCT":
                 spent += (obs["market"]["prices"][o[1]] + 2) * o[2]
         hires = self.hire_orders(obs, farm, private, jobs, money - spent, 10 - min(2, len(sells)) - min(1, len(buys)))
-        orders = sells[:2] + hires + buys + sells[2:]
+        orders = sells[:4] + hires + buys + sells[4:]
         return orders[:10]
 
     def fert_need(self, farm, day):
@@ -685,7 +728,13 @@ class Farm:
                 elif op.startswith("PLACE:"):
                     need[op[6:]] = need.get(op[6:], 0) + 1
             val += 20 * urgency(t, ops, hour)
-            stops.append(Stop(p, len(ops), need, val, key=p))
+            due = None
+            if isinstance(t, dict) and (t.get("consecutive_unfed", 0) >= 1 and "FEED" in ops
+                                        or t.get("consecutive_unwatered", 0) >= 1 and "WATER" in ops):
+                due = DUE_DEADLY
+            elif "FEED" in ops:
+                due = DUE_FEED
+            stops.append(Stop(p, len(ops), need, val, key=p, gain=stop_gain(t, ops), due=due))
         return stops
 
     def fleet(self, farm, private, hour, extra):
@@ -711,7 +760,7 @@ class Farm:
         stops = self.stops_for(farm, jobs, hour)
         fleet = self.fleet(farm, private, hour, can_hire)
         budget = ROUTE_BUDGET if hour == 0 else ROUTE_BUDGET / 2
-        n, routes, dropped, ov = solve(stops, fleet, budget=budget, fixed=units)
+        n, routes, dropped, ov = solve(stops, fleet, budget=budget, fixed=units, hint=self.route_n if hour == 0 else units)
         self.routes = {u: list(rt) for u, rt in enumerate(routes)}
         self.route_n = max(units, n)
         self.route_key = (obs["day"], hour, units)
@@ -752,28 +801,26 @@ class Farm:
             rt.sort(key=lambda p: -urgency(farm["tiles"][p[1]][p[0]], jobs[p], self.hour) // 2)
         self.routes[u] = rt
         left = {c: seeds.get(c, 0) - planting.get(c, 0) for c in CROPS}
-        need = {}
-        for p in rt:
-            for op in jobs[p]:
-                if op == "FEED":
-                    need["WHEAT"] = need.get("WHEAT", 0) + 1
-                elif op == "FERTILIZE":
-                    need["FERTILIZER"] = need.get("FERTILIZER", 0) + 1
-                elif op.startswith("PLACE:"):
-                    need[op[6:]] = need.get(op[6:], 0) + 1
-        missing = [(k, n - inv.get(k, 0)) for k, n in need.items() if n > inv.get(k, 0) and shed.get(k, 0) > 0]
+        seq = [Stop(p, 0, stop_need(jobs[p]), gain=stop_gain(farm["tiles"][p[1]][p[0]], jobs[p])) for p in rt]
+        missing = [(k, n) for k, n in shortfall(inv, seq).items() if shed.get(k, 0) > 0]
         if missing:
             if pos in SHED:
                 k, n = missing[0]
-                n = min(n, shed[k])
+                n = min(n + PICK_MARGIN.get(k, 0), shed[k])
+                self._why = "pickup"
                 shed[k] -= n
                 return ["PICKUP", k, n]
+            self._why = "to_shed"
             return [step_toward(pos, near_shed(pos))]
+        skipped = 0
         for p in rt:
             t = farm["tiles"][p[1]][p[0]]
             op = next_op(jobs[p], t, inv, left)
             if op is None:
+                skipped += 1
                 continue                      # not doable (yet): skip to the next stop
+            self._why = ("to_stop" if again else "to_stolen") + ("_skip" if skipped else "")
+            self._target = p
             if pos != p:
                 return [step_toward(pos, p)]
             if op.startswith("PLANT:"):
@@ -796,6 +843,8 @@ class Farm:
             for p in rt[1:]:                  # never the stop its owner is heading to
                 if p not in jobs or next_op(jobs[p], farm["tiles"][p[1]][p[0]], inv, left) is None:
                     continue
+                if any(inv.get(k, 0) < n for k, n in stop_need(jobs[p]).items()):
+                    continue                  # we could not finish it (e.g. FEED without wheat)
                 key = (dist(pos, p) - 0.5 * load, p)
                 if best is None or key < best[0]:
                     best = (key, v, p)
@@ -831,15 +880,22 @@ class Farm:
                 taken[p] = u
         self.zones(jobs, len(positions), day) if hour <= 1 or self.zone_key[1] != len(positions) else None
         # end-of-day overflow: the drop at midnight discards whatever exceeds the shed cap
-        self.droppers = set()
-        if hour >= 19:
-            carried = [sum(v for k, v in (invs[u] if u < len(invs) else {}).items() if k in PRODUCTS) for u in range(len(positions))]
-            excess = sum(carried) + sum(private["shed"].values()) - 95
+        # units chosen to unload keep that job until their cargo is in (sold the same turn)
+        carried = [sum(v for k, v in (invs[u] if u < len(invs) else {}).items() if k in PRODUCTS)
+                   for u in range(len(positions))]
+        if hour == 0:
+            self.dropping = set()
+        self.dropping = {u for u in self.dropping if u < len(positions) and carried[u] > 0}
+        if hour >= DROP_FROM:
+            excess = sum(carried) + sum(v for k, v in private["shed"].items() if k in PRODUCTS) - DROP_CAP                 - sum(carried[u] for u in self.dropping)
             for u in sorted(range(len(positions)), key=lambda u: (-carried[u], shed_dist(positions[u]))):
-                if excess <= 0 or carried[u] <= 0:
+                if excess <= 0 or carried[u] < 5:
                     break
-                if shed_dist(positions[u]) <= 23 - hour:
-                    self.droppers.add(u); excess -= carried[u]
+                if u not in self.dropping and shed_dist(positions[u]) <= 23 - hour:
+                    self.dropping.add(u); excess -= carried[u]
+            if day >= LAST_DAY and hour >= 16:
+                self.dropping |= {u for u in range(len(positions)) if carried[u] > 0}
+        self.droppers = set(self.dropping)
         if self.buy_key != (day, hour):
             self.buy_key = (day, hour)
             est = farm["money"] + sum(max(0, private["shed"].get(it, 0)) * obs["market"]["prices"].get(it, 0) * 0.8
@@ -860,17 +916,111 @@ class Farm:
             for u in range(units):
                 for p in self.routes.get(u, []):
                     taken[p] = u
+        guard = self.guard(farm, jobs, positions, invs, shed, hour) if hour >= GUARD_FROM else {}
         for u, pos in enumerate(positions):
             inv = invs[u] if u < len(invs) else {}
             act = None
+            if u in guard:
+                act = self.guard_action(u, pos, inv, guard[u], jobs, shed, farm)
+                if act is not None:
+                    self._why, self._target = "guard", guard[u]
+                    actions.append(act)
+                    self._log_act(u, act, day)
+                    continue
             if day < EAGER_UNTIL and pos in SHED:
                 act = self.cash_drop(inv, obs["market"]["prices"], self.route_need(u, jobs))
+            self._why, self._target = "other", None
+            if act is not None:
+                self._why = "cashdrop"
             if act is None and ROUTING and u not in self.droppers:
                 act = self.route_action(u, pos, inv, jobs, shed, seeds, planting, farm)
             if act is None:
+                self._why = "dropper" if u in self.droppers else "greedy"
                 act = self.unit_action(u, pos, inv, jobs, taken, shed, seeds, planting, day, hour, farm)
             actions.append(act)
+            self._log_act(u, act, day)
+        if hour == 23:
+            self.log_unfed(farm, jobs, positions, invs, day)
+        market = self.market(obs, farm, private, jobs, actions)
+        return {"farmer": actions[0], "hands": actions[1:], "market": market}
+
+    # ---- runtime guard: nothing dies tonight that a unit could still save ----------
+    def guard(self, farm, jobs, positions, invs, shed, hour):
+        """{unit: tile}. Stops that are lost tonight if skipped (an animal unfed yesterday and not fed
+        today, a plant dry yesterday and not watered today) and, from GUARD_FEED_ALL, every unfed
+        animal (a missed night wipes its care bonus), each given to the unit that reaches it first
+        (via the shed for wheat when it carries none) if it can still arrive in time."""
+        crit = []
+        for p, ops in jobs.items():
+            t = farm["tiles"][p[1]][p[0]]
+            if not isinstance(t, dict):
+                continue
+            if t.get("animal") and "FEED" in ops:
+                if t.get("consecutive_unfed", 0) >= 1:
+                    crit.append((0, p, True))
+                elif hour >= GUARD_FEED_ALL:
+                    crit.append((2, p, True))
+            elif t.get("kind") == "PLANT" and "WATER" in ops and t.get("consecutive_unwatered", 0) >= 1:
+                crit.append((1, p, False))
+        if not crit:
+            return {}
+        left = 24 - hour                         # turns left today, including this one
+        wheat = {u: (invs[u] if u < len(invs) else {}).get("WHEAT", 0) for u in range(len(positions))}
+        free = set(range(len(positions)))
+        out = {}
+        for _, p, feed in sorted(crit):
+            best = None
+            for u in free:
+                pos = positions[u]
+                if feed and wheat[u] <= 0:
+                    if shed.get("WHEAT", 0) <= 0:
+                        continue
+                    s_ = near_shed(pos)
+                    eta = dist(pos, s_) + 1 + dist(s_, p)
+                else:
+                    eta = dist(pos, p)
+                if eta + 1 <= left and (best is None or eta < best[0]):
+                    best = (eta, u)
+            if best:
+                out[best[1]] = p
+                free.discard(best[1])
+                if feed:
+                    wheat[best[1]] -= 1
+        return out
+
+    def guard_action(self, u, pos, inv, p, jobs, shed, farm):
+        ops = jobs.get(p)
+        if not ops:
+            return None
+        if "FEED" in ops and inv.get("WHEAT", 0) <= 0:
+            if pos in SHED and shed.get("WHEAT", 0) > 0:
+                n = min(shed["WHEAT"], 3)
+                shed["WHEAT"] -= n
+                return ["PICKUP", "WHEAT", n]
+            return [step_toward(pos, near_shed(pos))]
+        if pos != p:
+            return [step_toward(pos, p)]
+        op = next_op(ops, farm["tiles"][p[1]][p[0]], inv, {})
+        if op is None or op.startswith("PLANT:") or op.startswith("PLACE:"):
+            return None
+        return [op]
+
+    def _log_act(self, u, act, day):
             op = act[0]
+            W = self.log.setdefault("why", [dict() for _ in range(30)])[day]
+            key = ("M:" if op in MOVES else "O:") + self._why
+            W[key] = W.get(key, 0) + 1
+            if op in MOVES:
+                last = self._last_move.get(u)
+                if last and MOVES[last][0] == -MOVES[op][0] and MOVES[last][1] == -MOVES[op][1]:
+                    W["reversal"] = W.get("reversal", 0) + 1
+                if self._target is not None and self._last_target.get(u) not in (None, self._target)                         and self._last_move.get(u):
+                    W["retarget"] = W.get("retarget", 0) + 1
+                self._last_move[u] = op
+                self._last_target[u] = self._target
+            else:
+                self._last_move[u] = None
+                self._last_target[u] = None
             if op in MOVES:
                 self.log["moves"][day] += 1
             elif op == "PASS":
@@ -878,8 +1028,25 @@ class Farm:
             else:
                 self.log["ops"][day] += 1
                 self.log["by_op"][day][op] = self.log["by_op"][day].get(op, 0) + 1
-        market = self.market(obs, farm, private, jobs)
-        return {"farmer": actions[0], "hands": actions[1:], "market": market}
+
+    def log_unfed(self, farm, jobs, positions, invs, day):
+        """Diagnostics: for each animal still unfed at hour 23, where its FEED stop was."""
+        L = self.log.setdefault("unfed", [[] for _ in range(30)])
+        owner = {p: (u, i) for u, rt in self.routes.items() for i, p in enumerate(rt)}
+        for y in range(BOARD):
+            for x in range(BOARD):
+                t = farm["tiles"][y][x]
+                if isinstance(t, dict) and t.get("animal") and not t.get("fed_today"):
+                    p = (x, y)
+                    u, i = owner.get(p, (None, None))
+                    if p not in jobs:
+                        why = "no_job"
+                    elif u is None:
+                        why = "unrouted"
+                    else:
+                        inv = invs[u] if u < len(invs) else {}
+                        why = f"route{u}@{i}/{len(self.routes[u])} wheat={inv.get('WHEAT', 0)} dist={dist(positions[u], p) if u < len(positions) else -1}"
+                    L[day].append((p, t["animal"][:2], t.get("consecutive_unfed", 0), why))
 
     def route_need(self, u, jobs):
         """Inputs (wheat, fertilizer, animals) the rest of unit u's route uses."""
@@ -909,7 +1076,7 @@ class Farm:
 
     def unit_action(self, u, pos, inv, jobs, taken, shed, seeds, planting, day, hour, farm):
         cargo = sum(v for k, v in inv.items() if k in PRODUCTS)
-        if u in self.droppers and cargo > 0 and self.claims.get(u) is None:
+        if u in self.droppers and cargo > 0:
             if pos in SHED:
                 return ["DROP"]
             return [step_toward(pos, min(SHED, key=lambda s_: dist(pos, s_)))]

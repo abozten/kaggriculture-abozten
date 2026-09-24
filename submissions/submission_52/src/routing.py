@@ -27,12 +27,14 @@ def near_shed(p):
 
 
 class Stop:
-    __slots__ = ("pos", "service", "need", "value", "key")
+    __slots__ = ("pos", "service", "need", "value", "key", "gain", "due")
 
-    def __init__(self, pos, service, need=None, value=1.0, key=None):
+    def __init__(self, pos, service, need=None, value=1.0, key=None, gain=None, due=None):
+        self.due = due                  # soft deadline (turn); lateness costs LATE per turn
         self.pos = pos
         self.service = service
         self.need = need or {}
+        self.gain = gain or {}          # inputs the stop yields to the unit (collected fertilizer, harvested wheat)
         self.value = value
         self.key = key if key is not None else pos
 
@@ -47,24 +49,47 @@ class Vehicle:
         self.end = end
 
 
-def route_time(v, stops, route):
-    """Turn at which the route finishes (including the pickup detour); compare to v.end."""
-    need = {}
-    for i in route:
-        for k, n in stops[i].need.items():
-            need[k] = need.get(k, 0) + n
+def shortfall(inv, seq):
+    """Inputs to fetch from the shed before a route: the largest running deficit of each input
+    along the stops in order (stops consume `need` first, then add their `gain`)."""
+    bal = dict(inv)
+    short = {}
+    for st in seq:
+        for k, n in st.need.items():
+            b = bal.get(k, 0) - n
+            bal[k] = b
+            if b < 0 and -b > short.get(k, 0):
+                short[k] = -b
+        for k, n in st.gain.items():
+            bal[k] = bal.get(k, 0) + n
+    return short
+
+
+LATE = 2.0
+
+
+def route_eval(v, stops, route):
+    """(turn the route finishes incl. the pickup detour, total lateness past the stops' due turns)."""
     t = v.t0
     pos = v.pos
-    types = sum(1 for k, n in need.items() if n > v.inv.get(k, 0))
+    types = len(shortfall(v.inv, [stops[i] for i in route]))
     if types:
         s = near_shed(pos)
         t += dist(pos, s) + types
         pos = s
+    late = 0
     for i in route:
         st = stops[i]
         t += dist(pos, st.pos) + st.service
         pos = st.pos
-    return t
+        if st.due is not None and t > st.due:
+            late += t - st.due
+    return t, late
+
+
+def route_time(v, stops, route):
+    """Turn at which the route finishes (including the pickup detour); compare to v.end."""
+    return route_eval(v, stops, route)[0]
 
 
 EVALS = [0]
@@ -72,8 +97,8 @@ EVALS = [0]
 
 def cost(v, stops, route):
     EVALS[0] += 1
-    t = route_time(v, stops, route)
-    return BIG * max(0, t - v.end) + (t - v.t0)
+    t, late = route_eval(v, stops, route)
+    return BIG * max(0, t - v.end) + (t - v.t0) + LATE * late
 
 
 class Solver:
@@ -87,37 +112,54 @@ class Solver:
         return EVALS[0] > self.max_evals or time.perf_counter() > self.deadline
 
     # ---- construction: regret-2 insertion --------------------------------------------
+    def best_insert(self, r, i, routes, costs):
+        rt = routes[r]
+        bc, bp = None, None
+        for p in range(len(rt) + 1):
+            c = cost(self.veh[r], self.stops, rt[:p] + [i] + rt[p:]) - costs[r]
+            if bc is None or c < bc:
+                bc, bp = c, p
+        return bc, bp
+
     def construct(self, n, order=None):
+        """Regret-2 insertion. The best insertion of every open stop into every route is cached;
+        after an insertion only the changed route's column is recomputed (O(stops x route length)
+        per step instead of O(stops x routes x route length))."""
         routes = [[] for _ in range(n)]
         costs = [cost(self.veh[r], self.stops, []) for r in range(n)]
         todo = list(order if order is not None else range(len(self.stops)))
+        ins = {i: [self.best_insert(r, i, routes, costs) for r in range(n)] for i in todo}
         while todo:
             best = None
             for i in todo:
-                opts = []
+                row = ins[i]
+                b1 = b2 = None
+                r1 = None
                 for r in range(n):
-                    rt = routes[r]
-                    bc, bp = None, None
-                    for p in range(len(rt) + 1):
-                        c = cost(self.veh[r], self.stops, rt[:p] + [i] + rt[p:]) - costs[r]
-                        if bc is None or c < bc:
-                            bc, bp = c, p
-                    opts.append((bc, r, bp))
-                opts.sort()
-                regret = (opts[1][0] - opts[0][0]) if len(opts) > 1 else 0.0
-                key = (regret, -opts[0][0])
+                    c = row[r][0]
+                    if b1 is None or c < b1:
+                        b2, b1, r1 = b1, c, r
+                    elif b2 is None or c < b2:
+                        b2 = c
+                regret = (b2 - b1) if b2 is not None else 0.0
+                key = (regret, -b1)
                 if best is None or key > best[0]:
-                    best = (key, i, opts[0][1], opts[0][2])
+                    best = (key, i, r1, row[r1][1])
             _, i, r, p = best
             routes[r].insert(p, i)
             costs[r] = cost(self.veh[r], self.stops, routes[r])
             todo.remove(i)
+            del ins[i]
             if self.out_of_time():
-                # finish cheaply: append the rest to the least loaded routes
-                for i in todo:
-                    r = min(range(n), key=lambda r: route_time(self.veh[r], self.stops, routes[r]))
-                    routes[r].append(i)
+                # finish cheaply: cached cheapest insertion for the rest
+                for j in todo:
+                    rr = min(range(n), key=lambda q: ins[j][q][0])
+                    c, pp = self.best_insert(rr, j, routes, costs)
+                    routes[rr].insert(pp, j)
+                    costs[rr] = cost(self.veh[rr], self.stops, routes[rr])
                 break
+            for j in todo:
+                ins[j][r] = self.best_insert(r, j, routes, costs)
         return routes
 
     # ---- local search -------------------------------------------------------------------
@@ -212,37 +254,58 @@ def lower_bound(stops, vehicles):
     return max(1, n)
 
 
-def solve(stops, vehicles, budget=0.4, fixed=None, evals=60000):
+def solve(stops, vehicles, budget=0.4, fixed=None, evals=30000, hint=None):
     """vehicles: the fleet in hiring order (vehicles[0] = farmer). Returns (n_used, routes, dropped).
     `fixed`: number of vehicles that already exist (the fleet never shrinks below it)."""
     t_start = time.perf_counter()
-    deadline = t_start + budget          # safety cap; the search itself is bounded by `evals`
-    EVALS[0] = 0
+    deadline = t_start + budget          # safety cap; each attempt is bounded by `evals`
     stops = list(stops)
     idx = list(range(len(stops)))
     dropped = []
-    n = max(fixed or 1, lower_bound(stops, vehicles))
-    best = None
-    while True:
-        n = min(n, len(vehicles))
-        slv = Solver(stops, vehicles, deadline, evals)
-        order = sorted(idx, key=lambda i: -stops[i].value)
-        routes = slv.construct(n, order)
-        routes = slv.improve(routes)
-        ov = slv.overflow(routes)
-        best = (n, routes, ov)
-        if ov == 0 or slv.out_of_time():
-            break
-        if n >= len(vehicles):
-            # drop the lowest-value stop and retry with the full fleet
-            if not idx:
-                break
+    lo = max(fixed or 1, lower_bound(stops, vehicles))
+    hi = len(vehicles)
+    lo = min(lo, hi)
+    tried = {}
+
+    def attempt(n):
+        """Fleet of n: construction + local search with its own evaluation budget."""
+        if n not in tried:
+            EVALS[0] = 0
+            slv = Solver(stops, vehicles, deadline, evals)
+            order = sorted(idx, key=lambda i: -stops[i].value)
+            routes = slv.improve(slv.construct(n, order))
+            tried[n] = (routes, slv.overflow(routes))
+        return tried[n]
+
+    # smallest feasible fleet: try the hint (yesterday's size), then binary search
+    n = min(max(lo, hint or lo), hi)
+    if attempt(n)[1] == 0:
+        hi_ok = n
+        lo_bad = lo - 1
+    else:
+        lo_bad = n
+        hi_ok = None
+        if attempt(hi)[1] == 0:
+            hi_ok = hi
+    if hi_ok is not None:
+        while hi_ok - lo_bad > 1 and time.perf_counter() < deadline:
+            mid = (hi_ok + lo_bad) // 2
+            if attempt(mid)[1] == 0:
+                hi_ok = mid
+            else:
+                lo_bad = mid
+        n = hi_ok
+        routes, ov = attempt(n)
+    else:
+        # even the full fleet overflows: drop the lowest-value stops until it fits
+        n = hi
+        routes, ov = attempt(n)
+        while ov > 0 and idx and time.perf_counter() < deadline:
             j = min(idx, key=lambda i: (stops[i].value, -stops[i].service))
             dropped.append(stops[j].key)
             idx.remove(j)
-            continue
-        n += 1
-    n, routes, ov = best
+            tried.pop(n, None)
+            routes, ov = attempt(n)
     return n, [[stops[i].key for i in rt] for rt in routes], dropped, ov
 
 
