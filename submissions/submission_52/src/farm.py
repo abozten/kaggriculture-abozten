@@ -52,6 +52,15 @@ DUE_DEADLY = 10
 PICK_MARGIN = {"WHEAT": 2, "FERTILIZER": 1}   # spare inputs taken at the shed (mid-day insertions)
 PACE = 0.45                # ops per unit-turn (the rest is walking), measured on local games
 MAX_UNITS = 16
+SHIFT_END = int(os.environ.get("SUB52_SHIFT_END", 24))   # routes are planned to end before this turn (slack for execution drift)
+FEED_HOUR = int(os.environ.get("SUB52_FEED_HOUR", 15))   # from this hour an unfed animal is urgent (its care bank dies unfed)
+WATER_ALL = os.environ.get("SUB52_WATER_ALL", "0") == "1"
+RESERVE_LEAD = int(os.environ.get("SUB52_RESERVE_LEAD", 3))   # tiles are reserved this many days before their event
+BUILD_LEAD = int(os.environ.get("SUB52_BUILD_LEAD", 99))      # housing is built at most this many days before its event
+FERT_SELL_UNTIL = int(os.environ.get("SUB52_FERT_SELL_UNTIL", 0))   # before this day all fertilizer is sold, none used
+COURIER = int(os.environ.get("SUB52_COURIER", 0))   # a unit carrying premium goods worth this much walks them to the shed (sold that step)
+PREMIUM = ("MELON", "STRAWBERRY", "MILK", "WOOL", "TOMATO", "EGG", "CARROT")
+FILL_RESERVED = os.environ.get("SUB52_FILL_RESERVED", "0") == "1"   # reserved tiles 3+ days from their event grow wheat meanwhile  # water every growing plant daily (DSM: contiguous sweeps, ~48 WATER/day)
 
 # Step-1 fidelity plan: melons + wheat filler + 6 geese.
 PLAN = dict(
@@ -182,7 +191,7 @@ def tile_ops(tile, day, hour, have_fert):
             if want_fert and have_fert and day < LAST_DAY:
                 ops.append("FERTILIZE")
                 fert_active = True
-            need_water = (tile.get("consecutive_unwatered", 0) >= 1 or (prod and fert_active)) and day < LAST_DAY
+            need_water = (WATER_ALL or tile.get("consecutive_unwatered", 0) >= 1 or (prod and fert_active)) and day < LAST_DAY
             if need_water and not watered:
                 ops.append("WATER")
             y = tile.get("yield_units", 0)
@@ -198,7 +207,7 @@ def tile_ops(tile, day, hour, have_fert):
             hold = tile.get("_hold", False)
             bonus = window <= age <= maxd and (age <= target or hold) and tile.get("yield_units", 0) < cap
             must = tile.get("consecutive_unwatered", 0) >= 1 and (age < target or hold)
-            if (bonus or must) and not watered and day < LAST_DAY:
+            if (bonus or must or WATER_ALL and (age < target or hold)) and not watered and day < LAST_DAY:
                 ops.append("WATER")
             if (age >= target and not hold) or (day >= LAST_DAY and age >= first):
                 ops.append("HARVEST")
@@ -281,7 +290,7 @@ def urgency(tile, ops, hour):
     if tile.get("animal") and "FEED" in ops:
         if tile.get("consecutive_unfed", 0) >= 1:
             return 2
-        return 1 if hour >= 15 else 0
+        return 1 if hour >= FEED_HOUR else 0
     if tile.get("kind") == "PLANT" and "WATER" in ops and tile.get("consecutive_unwatered", 0) >= 1:
         return 2 if hour >= 10 else 1
     return 0
@@ -303,6 +312,7 @@ class Farm:
         self.routes, self.route_n, self.route_key = {}, 1, (-1, -1, 0)
         self.buy_key, self.buy_plan = None, []
         self.dropping = set()
+        self.couriers = set()
         self._why, self._target, self._last_move, self._last_target = "other", None, {}, {}
         self.day = -1
         self.log = {"hires": [0] * 30, "ops": [0] * 30, "moves": [0] * 30, "idle": [0] * 30, "by_op": [dict() for _ in range(30)]}
@@ -342,7 +352,7 @@ class Farm:
             elif typ == "animal" and isinstance(t, dict) and t.get("animal") == what:
                 del self.reserved[p]
         for i, e in sorted(enumerate(self.plan["events"]), key=lambda item: item[1]["day"]):
-            if e["type"] not in ("animal", "crop") or e["day"] > day + 3:
+            if e["type"] not in ("animal", "crop") or e["day"] > day + RESERVE_LEAD:
                 continue
             remaining = e["n"] - self.event_reserved.get(i, 0)
             if remaining <= 0:
@@ -424,6 +434,8 @@ class Farm:
             if isinstance(t, dict):
                 t["_hold"] = True
         have_fert = private["shed"].get("FERTILIZER", 0) + sum(i.get("FERTILIZER", 0) for i in private["inventories"]) > 0
+        if day < FERT_SELL_UNTIL:
+            have_fert = False              # early fertilizer is worth more sold (~$90) than on a crop
         jobs = {}
         for y in range(BOARD):
             for x in range(BOARD):
@@ -433,15 +445,17 @@ class Farm:
                 empty_after = t is None or (ops and ops[-1] == "HARVEST" and isinstance(t, dict)
                                             and t.get("kind") == "PLANT" and not CROPS[t["crop"]][5])
                 if empty_after and t != "LOCKED" and quadrant(x, y) in farm["unlocked_quadrants"]:
-                    if res and res[0] == "animal":
+                    fill = FILL_RESERVED and res and res[2] - day >= 3 and day <= self.plan["filler"]["last_day"]
+                    if res and res[0] == "animal" and not fill:
                         # Keep preparing housing for later batches once this animal program starts.
                         # Purchases remain gated by the reservation's actual date in morning_buys.
-                        if self.animal_started(day, res[1]):
+                        if self.animal_started(day, res[1]) and res[2] <= day + BUILD_LEAD:
                             ops = ops + ["BUILD_" + ANIMALS[res[1]][1], "PLACE:" + res[1]]
-                    elif res and res[0] == "crop":
+                    elif res and res[0] == "crop" and not fill:
                         if res[2] <= day:
                             ops = ops + ["PLANT:" + res[1], "WATER"]
                     elif day <= self.plan["filler"]["last_day"]:
+                        # a tile reserved for an event 3+ days away grows one wheat cycle first
                         ops = ops + ["PLANT:" + self.filler_crop(x, y), "WATER"]
                 if isinstance(t, dict) and t.get("kind") in ("COOP", "PASTURE") and not t.get("animal") and res \
                         and self.animal_started(day, res[1]):
@@ -477,7 +491,7 @@ class Farm:
         animals += sum(1 for r in self.reserved.values() if r[0] == "animal" and r[2] <= day)
         today_fert = sum(1 for ops in jobs.values() if "FERTILIZE" in ops)             - sum(i.get("FERTILIZER", 0) for i in private["inventories"])
         keep = {"WHEAT": animals + 2,              # one day of feed (more fills the 100-item shed)           # today's pending FERTILIZE ops too (else bought, sold, rebought)
-                "FERTILIZER": max(0, today_fert) + self.fert_need(farm, day + 1)}
+                "FERTILIZER": max(0, today_fert) + self.fert_need(farm, day + 1) if day + 1 >= FERT_SELL_UNTIL else 0}
         sells = []
         for it in PRODUCTS:
             q = shed.get(it, 0) - keep.get(it, 0)
@@ -632,7 +646,7 @@ class Farm:
         want = sum(1 for ops in jobs.values() if "FERTILIZE" in ops) + sum(
             1 for ops in jobs.values() for op in ops if op in ("PLANT:WHEAT", "PLANT:CARROT")) // 2
         fpx = px["FERTILIZER"] + 1
-        if fpx < 2 * px["WHEAT"] and want > held("FERTILIZER"):
+        if fpx < 2 * px["WHEAT"] and want > held("FERTILIZER") and day >= FERT_SELL_UNTIL:
             n = min(want - held("FERTILIZER"), int(max(0, spare - 200) // fpx))
             if n > 0:
                 orders.append(["BUY_PRODUCT", "FERTILIZER", n]); spare -= n * fpx
@@ -742,7 +756,7 @@ class Farm:
         (spawning on shed tiles next turn, least-occupied first)."""
         pos = [tuple(farm["farmer"])] + [tuple(p) for p in farm.get("hands") or []]
         invs = private["inventories"]
-        vs = [Vehicle(p, hour, dict(invs[u]) if u < len(invs) else {}) for u, p in enumerate(pos)]
+        vs = [Vehicle(p, hour, dict(invs[u]) if u < len(invs) else {}, end=SHIFT_END) for u, p in enumerate(pos)]
         occ = {s_: 0 for s_ in SHED}
         for p in pos:
             if p in occ:
@@ -750,7 +764,7 @@ class Farm:
         for _ in range(extra):
             s_ = min(SHED, key=lambda q: (occ[q], SHED.index(q)))
             occ[s_] += 1
-            vs.append(Vehicle(s_, hour + 1, {}))
+            vs.append(Vehicle(s_, hour + 1, {}, end=SHIFT_END))
         return vs
 
     def plan_routes(self, obs, farm, private, jobs):
@@ -761,6 +775,7 @@ class Farm:
         fleet = self.fleet(farm, private, hour, can_hire)
         budget = ROUTE_BUDGET if hour == 0 else ROUTE_BUDGET / 2
         n, routes, dropped, ov = solve(stops, fleet, budget=budget, fixed=units, hint=self.route_n if hour == 0 else units)
+        self.log["dropped_last"] = (obs["day"], hour, len(dropped), n, ov)
         self.routes = {u: list(rt) for u, rt in enumerate(routes)}
         self.route_n = max(units, n)
         self.route_key = (obs["day"], hour, units)
@@ -797,8 +812,9 @@ class Farm:
         """Follow route u: load inputs at the shed, then work stops in order (deadly stops first
         late in the day); an empty route steals work from the most loaded route."""
         rt = [p for p in self.routes.get(u, []) if p in jobs]
-        if self.hour >= 15:
-            rt.sort(key=lambda p: -urgency(farm["tiles"][p[1]][p[0]], jobs[p], self.hour) // 2)
+        if self.hour >= min(15, FEED_HOUR):
+            # deadly stops first, then (from FEED_HOUR) unfed animals: an unfed production night loses the care bank
+            rt.sort(key=lambda p: -urgency(farm["tiles"][p[1]][p[0]], jobs[p], self.hour) // (1 if self.hour >= FEED_HOUR else 2))
         self.routes[u] = rt
         left = {c: seeds.get(c, 0) - planting.get(c, 0) for c in CROPS}
         seq = [Stop(p, 0, stop_need(jobs[p]), gain=stop_gain(farm["tiles"][p[1]][p[0]], jobs[p])) for p in rt]
@@ -896,6 +912,14 @@ class Farm:
             if day >= LAST_DAY and hour >= 16:
                 self.dropping |= {u for u in range(len(positions)) if carried[u] > 0}
         self.droppers = set(self.dropping)
+        if COURIER:
+            px = obs["market"]["prices"]
+            self.couriers = set()
+            for u in range(len(positions)):
+                inv = invs[u] if u < len(invs) else {}
+                val = sum(n * px.get(k, 0) for k, n in inv.items() if k in PREMIUM)
+                if val >= COURIER and hour <= 21 and shed_dist(positions[u]) <= 23 - hour:
+                    self.couriers.add(u)
         if self.buy_key != (day, hour):
             self.buy_key = (day, hour)
             est = farm["money"] + sum(max(0, private["shed"].get(it, 0)) * obs["market"]["prices"].get(it, 0) * 0.8
@@ -927,6 +951,12 @@ class Farm:
                     actions.append(act)
                     self._log_act(u, act, day)
                     continue
+            if COURIER and u in self.couriers and pos not in SHED and act is None:
+                act = [step_toward(pos, min(SHED, key=lambda s_: dist(pos, s_)))]
+                self._why = "courier"
+                actions.append(act)
+                self._log_act(u, act, day)
+                continue
             if day < EAGER_UNTIL and pos in SHED:
                 act = self.cash_drop(inv, obs["market"]["prices"], self.route_need(u, jobs))
             self._why, self._target = "other", None

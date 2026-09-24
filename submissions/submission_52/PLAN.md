@@ -207,3 +207,49 @@ Things tried:
 - weeds and a steady 2-6 empty tiles.
 
 **Next:** step 3 (full executor) diagnosis. Find where the day 11-29 labor and planting go wrong on sub 50's plan: routes across 3 quadrants, strawberry seeding, and the harvest and sale pipeline.
+
+## 9. Top adaptive teams as the reference (2026-09-25)
+
+The public tape lineage (v9/4, ~1,500 Elo now) is deprecated. Nine of the eleven top teams don't replay any tape: their unit actions agree with our best route only at chance level (8-28%, `submission_53/tools/tape_match.py`). So the reference is their replays.
+
+**Labor yardstick, days 11-27** (`tools/replay_labor.py`):
+
+| | ops/unit-turn | moves/op | idle/day | units/day |
+|---|---|---|---|---|
+| DSM (#1) | 0.60 | 0.66 | 0.8 | 12.1 |
+| Vadim / Azat / Arda | 0.57-0.58 | 0.72-0.76 | ~1 | 12 |
+| tape lineage | 0.53-0.56 | 0.74-0.78 | 9-14 | 11-12 |
+
+**Reference-plan test** (`tools/refplan.py`): DSM's executed plan is pulled from its replay (`tapeplan.plan_from_steps`) and run on farm.py, on the replay's seed with its exact shop sequence and cha22 as the rival.
+- farm.py fulfils the plan completely: the same animals and premium plantings.
+- Money: $78k mean against DSM's $116k (4 games).
+
+Where the gap comes from, in order:
+1. **Early cash.**
+   - By day 8 DSM has sold 43 fertilizer (vs our 14), and it sells wool and milk the same day it gathers them.
+   - That funds NE on day 5 and SW on day 8; we buy them on days 6-7 and 10-11.
+   - It also places the herd on time. Ours was up to 8 days late, leaving empty pastures and coops (32-63 tile-days) and strawberries up to 5 days late.
+2. **Wheat.** DSM gathers 670-820 and nets +$9-15k; we gather 280-460 and net -$2k to -$6k (feed buys). The cause is fewer wheat tile-days (290 vs 500): late land, empty tiles, idle housing.
+3. **Animals unfed on production nights.** From day 12, 8-11 of 12 cows and sheep are fed. Routes run out of day with the unit next to the animal. On one game that lost about 87 milk and 69 wool against the care ceiling.
+4. **Melon race.** Same 60 melons; DSM sells 36 on day 10, we sell 6 (the rest ride in unit pockets until midnight): -$3k to -$4.6k.
+5. **Crew organisation.** DSM units do 13.6 ops and 9.2 moves a day, on 6.2 neighbouring tiles (1.5 moves per tile, 83% in one quadrant). Ours do 10.7 ops and 11.8 moves on 4.5 scattered tiles. DSM waters every crop tile daily (48 WATER/day vs our 28), so its stops are contiguous sweeps.
+
+Diagnostic tools: `emptydiag.py`, `animaldiag.py`, `cashflow.py`, `unitstats.py`. A/B harness: `abrun.sh` + `absummary.py`.
+
+**Switches added to farm.py (environment overrides, defaults are the old behaviour).** Mean money on DSM's 4 games:
+
+| switch | result |
+|---|---|
+| `SUB52_WATER_ALL=1` | eff 0.48 → 0.52-0.54, moves/op 1.05 → 0.85-0.9; money flat |
+| `SUB52_FILL_RESERVED=1 SUB52_RESERVE_LEAD=5` | reserved tiles grow wheat until their event: +$0.9k |
+| `SUB52_SHIFT_END` 20-22, `SUB52_FEED_HOUR` 10 | worse (more hires, more walking) |
+| `SUB52_BUILD_LEAD` 0-1 | no gain |
+| `SUB52_COURIER=800 SUB52_FERT_SELL_UNTIL=13` | best so far, $81.7k (+$2.7k). COURIER=400 costs $8k in walking |
+
+Running total: $78.2k → $81.7k, still $35k behind DSM on its own plan.
+
+**Next.** A 4-game panel is too small. First widen it to other teams' plans (Vadim, Arda, Azat, Mother-Goose) so fixes don't overfit DSM. Then:
+- an opening cash engine that funds land on days 5 and 8 on time;
+- same-day melon harvest and sale on day 10;
+- feed-first routing on production nights;
+- zone sweeps for the crew.
