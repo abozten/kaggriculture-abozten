@@ -29,4 +29,6 @@ replays/*
 artifacts/*
 submissions/submission_*/*.log
 *.b85
-
+*.jsonl
+*.err
+*.log

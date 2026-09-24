@@ -403,7 +403,9 @@ class Farm:
                                             and t.get("kind") == "PLANT" and not CROPS[t["crop"]][5])
                 if empty_after and t != "LOCKED" and quadrant(x, y) in farm["unlocked_quadrants"]:
                     if res and res[0] == "animal":
-                        if res[2] <= day:
+                        # Keep preparing housing for later batches once this animal program starts.
+                        # Purchases remain gated by the reservation's actual date in morning_buys.
+                        if self.animal_started(day, res[1]):
                             ops = ops + ["BUILD_" + ANIMALS[res[1]][1], "PLACE:" + res[1]]
                     elif res and res[0] == "crop":
                         if res[2] <= day:
@@ -411,11 +413,15 @@ class Farm:
                     elif day <= self.plan["filler"]["last_day"]:
                         ops = ops + ["PLANT:" + self.filler_crop(x, y), "WATER"]
                 if isinstance(t, dict) and t.get("kind") in ("COOP", "PASTURE") and not t.get("animal") and res \
-                        and res[2] <= day:
+                        and self.animal_started(day, res[1]):
                     ops = ops + ["PLACE:" + res[1]]
                 if ops:
                     jobs[(x, y)] = ops
         return jobs
+
+    def animal_started(self, day, kind):
+        return any(e["type"] == "animal" and e["kind"] == kind and e["day"] <= day
+                   for e in self.plan["events"])
 
     def filler_crop(self, x, y):
         f = self.plan["filler"]["carrot_frac"]

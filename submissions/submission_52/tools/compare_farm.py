@@ -155,6 +155,7 @@ def main():
     parser.add_argument("--seeds", default="5200001")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--deterministic", action="store_true", help="Use a large router deadline in both policies; research only.")
+    parser.add_argument("--reuse-baseline", type=Path, help="Reuse matching deterministic baseline games from an earlier comparison.")
     args = parser.parse_args()
     sources = {name: path.resolve() for name, path in (("baseline", args.baseline), ("candidate", args.candidate))}
     identity = {name: {file: digest(path / file) for file in ("farm.py", "routing.py")} for name, path in sources.items()}
@@ -173,6 +174,22 @@ def main():
     manifest.write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")
     rows = [json.loads(line) for line in args.output.read_text(encoding="utf-8").splitlines()] if args.output.exists() else []
     done = {(r["variant"], r["plan"], r["opponent"], r["seed"], r["seat"]) for r in rows}
+    if args.reuse_baseline:
+        cached_identity = json.loads(args.reuse_baseline.with_suffix(".manifest.json").read_text())
+        if not args.deterministic or any(cached_identity[k] != identity[k] for k in ("baseline", "engine", "deterministic")) \
+                or any(cached_identity["opponents"].get(k) != identity["opponents"][k] for k in opponents):
+            raise SystemExit("Baseline cache must match source, engine, opponents and deterministic mode.")
+        with args.output.open("a", encoding="utf-8") as output:
+            for line in args.reuse_baseline.read_text(encoding="utf-8").splitlines():
+                row = json.loads(line)
+                key = row["variant"], row["plan"], row["opponent"], row["seed"], row["seat"]
+                if row["variant"] == "baseline" and row["plan"] in args.plans.split(",") \
+                        and row["opponent"] in opponents and row["seed"] in map(int, args.seeds.split(",")) \
+                        and key not in done and row["status"] == ["DONE", "DONE"] and not row["errors"] \
+                        and not row["wall_cutoffs"]:
+                    output.write(json.dumps(row) + "\n")
+                    rows.append(row)
+                    done.add(key)
     jobs, labels = [], []
     for plan in args.plans.split(","):
         for opponent in opponents:

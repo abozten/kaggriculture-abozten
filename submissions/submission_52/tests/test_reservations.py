@@ -1,4 +1,4 @@
-"""Plan commitments must survive delayed land and execute exactly once, on or after their date."""
+"""Delayed commitments survive; crop dates are respected and animal housing can be prepared early."""
 import copy
 import importlib.util
 import sys
@@ -93,21 +93,39 @@ def test_pending_reservations_are_not_counted_twice():
     assert len(first) == 2
 
 
-@pytest.mark.parametrize("typ,what,tile,expected", [
-    ("crop", "STRAWBERRY", None, ["PLANT:STRAWBERRY", "WATER"]),
-    ("animal", "GOOSE", None, ["BUILD_COOP", "PLACE:GOOSE"]),
-    ("animal", "GOOSE", {"kind": "COOP"}, ["PLACE:GOOSE"]),
-])
-def test_repeated_kind_uses_own_reservation_date(typ, what, tile, expected):
-    key = "crop" if typ == "crop" else "kind"
-    f = controller([dict(day=0, type=typ, n=1, **{key: what}),
-                    dict(day=4, type=typ, n=1, **{key: what})])
+def test_repeated_crop_uses_own_reservation_date():
+    f = controller([dict(day=0, type="crop", n=1, crop="STRAWBERRY"),
+                    dict(day=4, type="crop", n=1, crop="STRAWBERRY")])
     board = state([(0, 0)])
-    board["tiles"][0][0] = tile
-    f.reserved[(0, 0)] = (typ, what, 4)
+    f.reserved[(0, 0)] = ("crop", "STRAWBERRY", 4)
     private = {"shed": {}, "inventories": [{}]}
     assert (0, 0) not in f.jobs({"day": 3, "hour": 0}, board, private)
-    assert f.jobs({"day": 4, "hour": 0}, board, private)[(0, 0)] == expected
+    assert f.jobs({"day": 4, "hour": 0}, board, private)[(0, 0)] == ["PLANT:STRAWBERRY", "WATER"]
+
+
+@pytest.mark.parametrize("tile,expected", [
+    (None, ["BUILD_COOP", "PLACE:GOOSE"]),
+    ({"kind": "COOP"}, ["PLACE:GOOSE"]),
+])
+def test_later_animal_batches_keep_early_housing_preparation(tile, expected):
+    f = controller([dict(day=0, type="animal", kind="GOOSE", n=2),
+                    dict(day=4, type="animal", kind="GOOSE", n=2)])
+    board = state([(0, 0)])
+    board["tiles"][0][0] = tile
+    f.reserved[(0, 0)] = ("animal", "GOOSE", 4)
+    private = {"shed": {}, "inventories": [{}]}
+    assert f.jobs({"day": 3, "hour": 0}, board, private)[(0, 0)] == expected
+
+
+def test_early_housing_does_not_purchase_future_animals():
+    f = controller([dict(day=0, type="animal", kind="GOOSE", n=2),
+                    dict(day=4, type="animal", kind="GOOSE", n=2)])
+    board = state([(0, 0)])
+    f.reserved[(0, 0)] = ("animal", "GOOSE", 4)
+    private = {"shed": {}, "inventories": [{}], "seeds": {}}
+    obs = {"day": 3, "hour": 4, "market": {"prices": {"WHEAT": 30, "FERTILIZER": 60}}}
+    jobs = f.jobs(obs, board, private)
+    assert not any(o[0] == "BUY_ANIMAL" for o in f.morning_buys(obs, board, private, jobs, 10000))
 
 
 def test_oldest_pending_event_gets_new_space_first():
