@@ -138,7 +138,7 @@ def _px_unlock_rate(item):
 def _px_state(seat, step):
     st = _PX_STATES.get(seat)
     if st is None or step <= st['step']:
-        st = _PX_STATES[seat] = {'step': -1, 'prev': None, 'rtiles': {}, 'rstock': {},
+        st = _PX_STATES[seat] = {'step': -1, 'prev': None, 'rtiles': {}, 'rstock': {}, 'backlog': {},
                                  'hours': {i: {} for i in _PX_ITEMS},
                                  'sales': {i: [] for i in _PX_ITEMS}}
     return st
@@ -372,29 +372,39 @@ def _px_apply(obs, action, st):
     if step < _PX_FROM:
         return action, stock
     _PX_REPORT['px_turns'] += 1
+    # The layer only withholds: it may sell what the parent sells this turn plus
+    # what it withheld before, never more. The parent's own reserve (the PREDICT
+    # library holding a lot for the rival's mid-day sale) is better than a dump
+    # at the day start (sub 53 h1: forcing whole-stock sales cost ~$600/game).
+    want = {}
+    for item in _PX_ITEMS:
+        parent_q = sum(max(0, int(o[2])) for o in market if len(o) >= 3 and o[0] == 'SELL' and o[1] == item)
+        want[item] = min(stock.get(item, 0), parent_q + st['backlog'].get(item, 0))
     plans = {}
     for item in _PX_ITEMS:
-        have = stock.get(item, 0)
+        have = want[item]
         if have <= 0:
+            st['backlog'][item] = 0
             continue
         if step >= _PX_LAST:
             plans[item] = (have, 0.0)
         else:
             plans[item] = _px_plan(obs, st, item, have)
     # Shed guard: release the lots with the smallest forecast gain until the room fits.
-    held = sum(stock.get(i, 0) - plans[i][0] for i in plans)
+    held = sum(want[i] - plans[i][0] for i in plans)
     if held > 0 and _px_room(obs, stock) > _PX_ROOM:
         for item in sorted(plans, key=lambda i: plans[i][1]):
             if _px_room(obs, stock) - sum(plans[i][0] for i in plans) <= _PX_ROOM:
                 break
-            if plans[item][0] < stock[item]:
-                plans[item] = (stock[item], 0.0)
+            if plans[item][0] < want[item]:
+                plans[item] = (want[item], 0.0)
                 _PX_REPORT['px_room_releases'] += 1
     for item, (q, gain) in plans.items():
         idx = [i for i, o in enumerate(market) if len(o) >= 3 and o[0] == 'SELL' and o[1] == item]
-        if q < stock[item]:
+        st['backlog'][item] = want[item] - q
+        if q < want[item]:
             _PX_REPORT['px_holds'] += 1
-            _PX_REPORT['px_held_units'] += stock[item] - q
+            _PX_REPORT['px_held_units'] += want[item] - q
         if idx:
             market[idx[0]][2] = q
             for i in reversed(idx[1:]):

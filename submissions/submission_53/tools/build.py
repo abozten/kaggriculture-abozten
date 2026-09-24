@@ -16,11 +16,9 @@ BASE = ROOT.parent / "submission_50" / "dist" / "main.py"
 LAYER = ROOT / "src" / "px_layer.py"
 
 VARIANTS = {
-    'px3': '',
-    'px3_h24': '_PX_H = 24\n',
-    'px3_sw': "_PX_ITEMS = ('STRAWBERRY', 'WOOL')\n",
-    'px3_courier0': '_PX_COURIER = 0.0\n',
-    'px3_min2': '_PX_RIVAL_MIN = 2.0\n',
+    'px4': '',
+    'px4_smw': "_PX_ITEMS = ('STRAWBERRY', 'MILK', 'WOOL')\n",
+    'px4_h24': '_PX_H = 24\n',
 }
 
 
