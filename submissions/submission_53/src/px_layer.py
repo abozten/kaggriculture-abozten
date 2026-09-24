@@ -50,6 +50,20 @@ _PX_FLOOR_HOLD = False
 _PX_BEFORE_RIVAL = True   # hold only while no rival lot is due before the planned sale
 _PX_RIVAL_MIN = 0.5       # forecast rival units that count as a lot
 _PX_FLOOR_LAST = 640
+# Rival type. Against a racer (cha22: dumps every lot at the day start) the parent's
+# reserved lots are front-run, and selling the whole stock ahead of the racer's
+# lot wins (holdout 24/32, +$563 margin); against the herd-safe lineage the same
+# dump costs $44-$496. So 'gate' passes the parent through until the rival has
+# sold into a book _PX_GATE_N times while we still held the item, before step
+# _PX_GATE_BY. By step 480 cha22 does it 3-12 times, sub 50 / herd-safe / pipe16 /
+# v57 2-6 times; later everyone collects events, so the gate only arms early.
+# Holdout (seeds 8800001+, 8 opponents x 16 seeds x 2 seats), paired vs sub 50:
+# 224/256 wins vs 211, vs cha22 22/32 vs 14/32 (+$508 margin), field within noise.
+_PX_MODE = 'gate'         # 'probe' | 'withhold' | 'dump' | 'gate'
+_PX_WATCH = ('STRAWBERRY', 'MILK', 'WOOL')
+_PX_GATE_N = 4
+_PX_GATE_FROM = 192
+_PX_GATE_BY = 504
 _PX_ANIMAL_ITEM = {'COW': 'MILK', 'SHEEP': 'WOOL', 'GOOSE': 'EGG'}
 _PX_SHOP = {
     'BAKERY': ('EGG', 'WHEAT'), 'PIZZA_SHOP': ('MILK', 'TOMATO', 'WHEAT'),
@@ -69,7 +83,8 @@ _PX_PARAMS = {
 }
 _PX_STATES = {}
 _PX_REPORT = {'px_turns': 0, 'px_holds': 0, 'px_held_units': 0, 'px_releases': 0,
-              'px_room_releases': 0, 'px_floor_holds': 0, 'px_errors': 0}
+              'px_room_releases': 0, 'px_floor_holds': 0, 'px_errors': 0,
+              'fr_dmg': 0.0, 'fr_n': 0, 'dumper_step': -1}
 
 
 def _px_shape(f, x, T):
@@ -139,8 +154,9 @@ def _px_state(seat, step):
     st = _PX_STATES.get(seat)
     if st is None or step <= st['step']:
         st = _PX_STATES[seat] = {'step': -1, 'prev': None, 'rtiles': {}, 'rstock': {}, 'backlog': {},
-                                 'hours': {i: {} for i in _PX_ITEMS},
-                                 'sales': {i: [] for i in _PX_ITEMS}}
+                                 'hours': {i: {} for i in _PX_WATCH + _PX_ITEMS},
+                                 'sales': {i: [] for i in _PX_WATCH + _PX_ITEMS},
+                                 'fr_dmg': 0.0, 'fr_n': 0, 'dumper': False}
     return st
 
 
@@ -152,7 +168,7 @@ def _px_rival_update(obs, st):
     if prev and prev['step'] == step - 1:
         inv = obs['market']['inventory']
         turned = step % 24 == 0
-        for item in _PX_ITEMS:
+        for item in set(_PX_WATCH + _PX_ITEMS):
             got = _px_gathered(st['rtiles'], rival, item, turned, prev['step'] // 24)
             if prev['prices'].get(item, 0) <= 1:
                 st['rstock'][item] = 0      # sales at the floor are invisible; a racer dumps there
@@ -164,6 +180,19 @@ def _px_rival_update(obs, st):
                 st['hours'][item][h] = st['hours'][item].get(h, 0.0) + sold
                 st['sales'][item].append((prev['step'], sold))
             st['rstock'][item] = max(0, st['rstock'].get(item, 0) + got - sold)
+            # Front-run: the rival sold into a book while we sat on stock of the item.
+            left = prev['left'].get(item, 0)
+            if sold >= 2 and left >= 2 and item in _PX_WATCH and prev['step'] >= _PX_GATE_FROM:
+                curve = _px_curve(item, obs['market'].get('params'))
+                base = prev['inv'][item] + prev['own'].get(item, 0)
+                dmg = left * max(0, _px_price(curve, base) - _px_price(curve, base + sold))
+                st['fr_dmg'] += dmg
+                st['fr_n'] += 1
+                _PX_REPORT['fr_dmg'] += dmg
+                _PX_REPORT['fr_n'] += 1
+                if not st['dumper'] and st['fr_n'] >= _PX_GATE_N and prev['step'] < _PX_GATE_BY:
+                    st['dumper'] = True
+                    _PX_REPORT['dumper_step'] = step
     st['rtiles'] = _px_tiles(rival)
 
 
@@ -371,6 +400,9 @@ def _px_apply(obs, action, st):
     stock = _px_stock(obs, action)
     if step < _PX_FROM:
         return action, stock
+    dump = _PX_MODE == 'dump' or (_PX_MODE == 'gate' and st['dumper'])
+    if _PX_MODE == 'probe' or (_PX_MODE == 'gate' and not dump):
+        return action, stock
     _PX_REPORT['px_turns'] += 1
     # The layer only withholds: it may sell what the parent sells this turn plus
     # what it withheld before, never more. The parent's own reserve (the PREDICT
@@ -379,7 +411,7 @@ def _px_apply(obs, action, st):
     want = {}
     for item in _PX_ITEMS:
         parent_q = sum(max(0, int(o[2])) for o in market if len(o) >= 3 and o[0] == 'SELL' and o[1] == item)
-        want[item] = min(stock.get(item, 0), parent_q + st['backlog'].get(item, 0))
+        want[item] = stock.get(item, 0) if dump else min(stock.get(item, 0), parent_q + st['backlog'].get(item, 0))
     plans = {}
     for item in _PX_ITEMS:
         have = want[item]
@@ -428,6 +460,7 @@ def agent(observation, configuration=None):
     if step == 0:
         for k in _PX_REPORT:
             _PX_REPORT[k] = 0
+        _PX_REPORT['dumper_step'] = -1
     st['step'] = step
     try:
         _px_rival_update(observation, st)
@@ -444,7 +477,7 @@ def agent(observation, configuration=None):
             stock = _px_stock(observation, action)
         own = {}
         for o in action.get('market') or []:
-            if o and o[0] == 'SELL' and len(o) >= 3 and o[1] in _PX_ITEMS:
+            if o and o[0] == 'SELL' and len(o) >= 3 and o[1] in _PX_WATCH + _PX_ITEMS:
                 n = min(max(0, int(o[2])), max(0, stock.get(o[1], 0) - own.get(o[1], 0)))
                 own[o[1]] = own.get(o[1], 0) + n
         # Own sales at or below $1 never enter the book; count only what the curve lets in.
@@ -452,9 +485,11 @@ def agent(observation, configuration=None):
         for item, n in own.items():
             curve = _px_curve(item, observation['market'].get('params'))
             own_in[item] = _px_lot(curve, int(observation['market']['inventory'][item]), n)[1] - int(observation['market']['inventory'][item])
-        st['prev'] = {'step': step, 'inv': {i: int(observation['market']['inventory'][i]) for i in _PX_ITEMS},
-                      'prices': {i: int(observation['market']['prices'][i]) for i in _PX_ITEMS},
-                      'own': own_in, 'shops': list(observation['town']['unlocked_shops'])}
+        items = set(_PX_WATCH + _PX_ITEMS)
+        st['prev'] = {'step': step, 'inv': {i: int(observation['market']['inventory'][i]) for i in items},
+                      'prices': {i: int(observation['market']['prices'][i]) for i in items},
+                      'own': own_in, 'shops': list(observation['town']['unlocked_shops']),
+                      'left': {i: max(0, stock.get(i, 0) - own.get(i, 0)) for i in items}}
     except Exception:
         _PX_REPORT['px_errors'] += 1
         st['prev'] = None

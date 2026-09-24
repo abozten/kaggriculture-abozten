@@ -14,17 +14,23 @@ import ast, gzip, hashlib, io, sys, tarfile
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT.parent / "submission_50" / "dist" / "main.py"
 LAYER = ROOT / "src" / "px_layer.py"
+NR = ROOT / "src" / "nr_layer.py"
 
+# name -> overrides. sub53: the submitted build (sub 50 + PX). nr4: + src/nr_layer.py (outermost).
+# The nr1-nr3 layer variants (DROP-and-sell, floor clip, idle use) were measured and removed.
 VARIANTS = {
-    'px4': '',
-    'px4_smw': "_PX_ITEMS = ('STRAWBERRY', 'MILK', 'WOOL')\n",
-    'px4_h24': '_PX_H = 24\n',
+    'sub53': '',
+    'px5_gate4': '',
+    'nr4': '',
 }
+WITH_NR = {'nr4'}
 
 
 def source(name):
     base = BASE.read_text(encoding="utf-8").replace("\r\n", "\n")
     layer = LAYER.read_text(encoding="utf-8")
+    if name in WITH_NR:
+        layer += "\n" + NR.read_text(encoding="utf-8")
     over = VARIANTS[name]
     return base + "\n" + layer + ("\n# ---- variant %s overrides ----\n%s" % (name, over) if over else "")
 

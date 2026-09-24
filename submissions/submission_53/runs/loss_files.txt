@@ -1,0 +1,8 @@
+replays/sub50\episode-112880151-replay.json
+replays/sub50\episode-112826949-replay.json
+replays/sub50\episode-112940541-replay.json
+replays/sub50\episode-112928456-replay.json
+replays/sub50\episode-112940178-replay.json
+replays/sub50\episode-112911530-replay.json
+replays/sub50\episode-112839839-replay.json
+replays/sub50\episode-112867928-replay.json

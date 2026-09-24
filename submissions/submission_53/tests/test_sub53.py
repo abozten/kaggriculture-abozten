@@ -32,13 +32,23 @@ def test_kaggle_env_execution():
     assert f0.reward > f1.reward
 
 
-def test_px_layer_runs_clean_against_a_mirror():
-    code = open(MAIN_PY, encoding="utf-8").read()
-    agent = get_last_callable(code, path=MAIN_PY)
-    rival = get_last_callable(code, path=MAIN_PY)
-    env = make("kaggriculture", configuration={"episodeSteps": 720, "seed": 11}, debug=True)
+def _play(rival_path, seed):
+    agent = get_last_callable(open(MAIN_PY, encoding="utf-8").read(), path=MAIN_PY)
+    rival = get_last_callable(open(rival_path, encoding="utf-8").read(), path=rival_path)
+    env = make("kaggriculture", configuration={"episodeSteps": 720, "seed": seed}, debug=True)
     env.run([agent, rival])
     assert [s.status for s in env.steps[-1]] == ["DONE", "DONE"]
-    rep = agent.telemetry
+    return agent.telemetry
+
+
+def test_gate_stays_off_against_a_mirror():
+    rep = _play(MAIN_PY, 11)
     assert rep["px_errors"] == 0, rep
-    assert rep["px_holds"] > 0, rep
+    assert rep["dumper_step"] == -1, rep  # a same-lineage rival is not a racer: pass the parent through
+
+
+def test_gate_arms_against_cha22():
+    cha22 = os.path.join(ROOT, "..", "..", "other_people", "cha22", "main.py")
+    rep = _play(cha22, 8800001)
+    assert rep["px_errors"] == 0, rep
+    assert 0 < rep["dumper_step"] < 504, rep
