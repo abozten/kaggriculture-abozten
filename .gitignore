@@ -32,3 +32,5 @@ submissions/submission_*/*.log
 *.jsonl
 *.err
 *.log
+*.json.gz
+submissions/submission_53/runs/sub50_episodes.csv
