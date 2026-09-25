@@ -80,6 +80,11 @@ def items(st, seat):
         bu, bc = mc[seat].get('BUY_PRODUCT:' + it, [[0], [0]])
         out[it] = [sum(a['gathered'].get(it, [0])), sum(u), round(sum(c) + sum(bc))]
     out['hires'] = sum(a['hires_by_day'])
+    out['cash_days'] = {k: [round(x) for x in c] for k, (u, c) in mc[seat].items()}   # per-day cash by market op:item
+    fib = [1, 1]
+    while len(fib) < 40:
+        fib.append(fib[-1] + fib[-2])
+    out['cash_days']['HIRES'] = [-sum(fib[:n]) for n in a['hires_by_day']]      # fib(k) for the k-th hire of the day
     return out
 
 
@@ -149,14 +154,16 @@ def job(arg):
     out = {}
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            os.environ['SUB52_LIBRARY_EXCLUDE'] = os.path.basename(path)     # never choose this game's own plan
             import farm; importlib.reload(farm)
-            farm.PLAN = plan
+            if os.environ.get('REFPLAN_PLAN', 'own') == 'own':
+                farm.PLAN = plan
             G._CACHE.clear()
             env = make('kaggriculture', configuration={'seed': seed, 'episodeSteps': 720}, debug=False)
             env.run([farm.agent, G._agent(rival)])
         s2 = json.loads(json.dumps(env.toJSON()))['steps']
         F = farm._FARMS.get(0)
-        out = dict(money=s2[-1][0]['observation']['farms'][0]['money'], opp=s2[-1][0]['observation']['farms'][1]['money'],
+        out = dict(chosen=(F.log.get('chosen') if F else None), money=s2[-1][0]['observation']['farms'][0]['money'], opp=s2[-1][0]['observation']['farms'][1]['money'],
                    labor=labor(s2, 0), got=fulfilment(s2, 0), items=items(s2, 0), prod=production(s2, 0), errors=len(F.log.get('errors', [])) if F else -1,
                    money_by_day=[s2[d * 24][0]['observation']['farms'][0]['money'] for d in range(0, 30, 3)])
     except Exception:

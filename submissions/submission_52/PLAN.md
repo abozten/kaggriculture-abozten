@@ -253,3 +253,113 @@ Running total: $78.2k → $81.7k, still $35k behind DSM on its own plan.
 - same-day melon harvest and sale on day 10;
 - feed-first routing on production nights;
 - zone sweeps for the crew.
+
+### 9.1 Wider panel and the opening (2026-09-25, later)
+
+**Panel.** `abrun.sh` now takes `PANEL=team,team,...` (4 games each). The standing panel is 24 games: DSM, Majkel1337 (mean $125k in replays/top), Arda, Azat, Vadim, Mother-Goose. `absummary.py` reports per team, plus the overall ratio of our money to the team's own.
+
+| config | panel mean | ratio |
+|---|---|---|
+| base (defaults) | $84.0k | 0.760 |
+| best of §9 (COURIER 800, FERT_SELL_UNTIL 13, WATER_ALL, FILL_RESERVED, RESERVE_LEAD 5) | $85.2k | 0.770 |
+| + opening fixes below (`popen`) | $86.4k | 0.782 |
+
+Paired, `popen` beats best by +$1,230 ± 715 per game (16/23 wins) and base by +$2,603 ± 1,336. On the wider panel, §9's best switches are worth only about +$1.1k; they helped DSM and hurt Mother-Goose.
+
+**The top-team opening** (`tools/opening.py`, replay-only; DSM and Majkel agree):
+- **Day 0:** 5 animals (3 sheep, 2-3 cows, about $2.4k), 6-12 melon seeds, wheat. 5 units, 4 hires for $7. They end the day at $2-23.
+- **Days 1-5:** 4-5 fertilizer sold every day (about $400-500 a day) pays for the strawberry seeds.
+- **Day 6:** wool ($3.2-3.6k) pays for NE at hour 5 and 4 more cows.
+- **Day 8:** milk ($2.3-3.3k) pays for SW on day 8 or 9.
+- **Day 10:** the melons sell.
+
+**Our day 0** (`tools/openprobe.py`; day-0 trace): the router hired only 2 hands, because it picks the smallest crew that finishes by hour 24. The forecast held back $499 and blocked the third sheep ($500). As a result:
+- only 3 melons were planted on day 0;
+- the third sheep came on day 5, so day-6 wool was 12 instead of 18;
+- day-10 melons halved.
+
+**Opening fixes** (switches):
+- `SUB52_CHEAP_UNITS=5`: at hours 0-3 the crew never goes below 5 (4 hires cost $7).
+- `SUB52_FERT_LEAD=1`: the forecast counts fertilizer from animals placed today as sold tomorrow (it is).
+- `SUB52_SPEND_DOWN=1`: the forecast keeps only the net shortfall, with no one-day floor.
+- `SUB52_COURIER_FINISH=1`: a unit with $800 of premium cargo first finishes the premium harvests among its next 3 stops. Before, units harvested one melon tile, walked 6 tiles to the shed, and the neighbouring ripe melons were replanned away and decayed.
+- `SUB52_DUE_RIPE=1`: ripe one-time premium crops get the feed deadline in the VRP.
+- Result: day 0 now matches DSM (6 melons, 3 sheep, 2 cows, $14 left). COURIER_FINISH and DUE_RIPE on their own are flat.
+
+**Idle pockets** (`SUB52_IDLE_DROP=1`): on day 1, 3 of 5 fertilizer rode in pockets while all 5 units passed from hour 16. Idle units now walk their sellable goods to the shed, so the day-1 melon seeds get bought. Its panel result is pending.
+
+**Where the rest of the gap opens.** The mean money gap by day (panel, `popen`):
+- 0 at day 0 and $670 by day 9;
+- then $5.7k (day 12), $11.6k (day 15) and $18.6k (day 18);
+- then only +$5.5k more to the end ($24.1k).
+
+**Days 9-18 are the whole problem:** the 3-quadrant set-up, the melon sale, herd growth and the wheat engine. The item gaps (panel mean per game):
+
+| item | gap |
+|---|---|
+| wheat | −$7.9k (−196 units; −139 wheat tile-days to empty +80 and locked +34) |
+| melon | −$4.0k |
+| milk | −$3.5k (same units, worse prices) |
+| fertilizer | −$1.8k |
+| strawberry | −$1.8k |
+| egg | −$1.0k |
+
+In the worst game (DSM 111848696: $42k vs $85k), wheat tile-days went to empty tiles (+77), strawberries held longer (+46), more cow-days (+33), locked land (+25), structures (+22) and weeds (+13). `refplan.py` now stores per-day cash by item (`items.cash_days`), so the days 9-18 window can be split by item.
+
+**Panel results after idle drop** (paired against `pidle`, $87.0k, ratio 0.786):
+
+| variant | Δ per game | notes |
+|---|---|---|
+| `SUB52_MELON_FERT=1 SUB52_DUE_RIPE_TURN=3` | −$651 ± 537 | melon +$440, but fertilizer sales −$400 and wool −$560 (the early deadline pulls units off animal care) |
+| + `SUB52_SHED_LAST=1` | −$1,228 ± 592 | fixes the traced day-10 melon loss (29 vs 12 harvested by hour 12) but costs overall |
+| `SUB52_MAX_UNITS=12` | −$22.9k ± 3.9k | at our efficiency 12 units drop essential stops |
+| `SUB52_MAX_UNITS=14` | +$999 ± 590 (14/23) | $88.2k, ratio 0.797 |
+
+**Hires.** The top teams hold about $200 a day (12 units) from day 9. We spent $6-38 a day on days 2-10 (5 units, while they run 7-10) and $400-800 a day from day 14 (13-16 units). That is $4.7k more per game. `refplan` now records hire cost per day in `cash_days.HIRES`.
+
+**Why we need more units** (DSM game, days 11-27): we do more ops, not just walk more (175 ops a day vs DSM's 164).
+- PICKUP: 12.5 vs 6.3 (DSM's feeders carry wheat for many animals).
+- PLACE (cash drops): 4.9 vs 0.4.
+- FEED/CARE: 18-19 vs 15. DSM leaves cows unfed on alternate days (`CO--1`). The engine adds one unit per fed-and-cared day, paid on the next production. Skipping a non-production day loses one unit but saves a wheat and two ops: cows give 2 milk per production instead of 3, with half the feeding. → `SUB52_FEED_SKIP` (skip once the animal is producing, when price × 0.8 < K × (wheat + 2 × `SKIP_OP_COST`)).
+
+**Feed-skip is the biggest single gain so far.** Paired against `pcap14` ($88.2k):
+
+| variant | Δ per game | mean | ratio |
+|---|---|---|---|
+| `SUB52_FEED_SKIP=1` | +$4,307 ± 739 (21/23) | $93.4k | 0.835 |
+| `SUB52_FEED_SKIP=2` | +$4,974 ± 1,157 | $94.1k | 0.841 |
+| `SUB52_CHEAP_UNITS=8` (early floor) | +$1,539 ± 712 (16/23) | $90.6k | 0.811 |
+
+The feed-skip gains are broad: wheat sales +$1.5k, hires +$0.6k, wool +$0.5k, wheat buys +$0.5k, strawberry +$0.4k, egg +$0.4k. Milk is flat: fewer units sold at better prices.
+
+**Defaults (2026-09-25).** farm.py's defaults are now the best stack: COURIER 800, FERT_SELL_UNTIL 13, WATER_ALL, FILL_RESERVED, RESERVE_LEAD 5, SPEND_DOWN, COURIER_FINISH, DUE_RIPE, FERT_LEAD 1, IDLE_DROP, MAX_UNITS 14, CHEAP_UNITS 8, FEED_SKIP 2. A defaults-only panel (`pdef`) reproduces `pall2`: 18/23 games identical, $94.2k.
+
+These effects stay within ±$0.5k noise, so they are not adopted yet:
+- SPENT_DIG=26: +$891 ± 503;
+- FERT_BUY=0 + FERT_KEEP=4: +$559 ± 537 (combined with SPENT_DIG: −$118);
+- DUE_RIPE_TURN=3: +$746 ± 457.
+
+### 9.2 The plan is the bigger lever (2026-09-25)
+
+**DSM's plan across 12 replays** (`buildlib.py` → `src/plans.json`):
+- Days 0-4 are identical in every game: ME6 + CO2 + SH3 on day 0, ME4 on day 1, ST4 on day 2, ST5-6 on day 3, ST0-1 on day 4.
+- From day 6 it depends on the shops: NE with 6-12 strawberries and 5-7 animals, where the mix follows the shops (sheep with YARN_STORE, cows with ICE_CREAM/SMOOTHIE, otherwise geese). SW comes on day 9.
+- Majkel follows the same pattern, with SW on day 8.
+- Shops become visible at hour 0 of days 3, 6 and 9.
+
+**A fixed consensus plan** (`PLAN_DSM`, now the default `PLAN`), run on the 24 panel worlds, loses **−$16.8k ± 2.5k** per game against each team's own plan (`pcons`). It loses on DSM's own worlds too (−$16.4k): wool −$7.5k and tomato −$4.9k, with eggs +$5.2k. The herd and crop mix must follow the shops.
+
+**Chooser** (`SUB52_CHOOSE=6,9`, library `src/plans.json` from DSM and Majkel, 22 plans). At hour 0 of those days, the plan whose shop prefix matches ours (multiset, then common count, then prefix, then money) supplies all events from that day on. Past events keep their indices, and future reservations are rebooked. With a switch, empty housing counts as ready housing for matching animal events. `refplan` with `REFPLAN_PLAN=default` runs our own plan and chooser instead, leaving the game's own episode out of the library.
+
+**End to end** (`tools/e2e.py`): our agents against real rivals in the Kaggle env, with no forced shops and paired seeds. Timing: sub 52 takes 49 s a game; 18 steps exceed 1 s, using 4.9 s of overage (actTimeout is 1 s, runTimeout 1200 s).
+
+**Chooser, full panel** (`pchoose`, days 6 and 9, 22-plan library): −$2,400 ± 3,287 vs the fixed consensus plan (13/23 wins). That is no gain. With 22 plans, most 2-shop sets have no exact match, so the pick falls to the richest plan with one shop in common.
+
+**End to end, final** (8 seeds × 2 seats vs cha22):
+
+| agent | money | margin | wins |
+|---|---|---|---|
+| sub 52 | $81.8k | −$41.6k | 0/16 |
+| sub 53 | $90.7k | +$0.3k | 12/16 |
+
+Paired, sub 52 is −$41.9k ± 2.0k behind sub 53.
