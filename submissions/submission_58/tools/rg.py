@@ -30,7 +30,8 @@ def crn_patch():
         n = calls[key] = calls.get(key, 0) + 1
         if len(calls) > 4096:
             calls.clear(); calls[key] = n
-        return orig(farm, board_size, weed_chance, random.Random(hash((key, n))))
+        # the day's two calls are farm 0 then farm 1: the stream depends on (day RNG, farm) only
+        return orig(farm, board_size, weed_chance, random.Random(hash((key, (n - 1) % 2))))
     K._spawn_weeds = spawn
     K._s58_crn = True
 

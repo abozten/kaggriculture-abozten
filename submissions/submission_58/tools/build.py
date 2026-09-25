@@ -3,12 +3,14 @@
 
     python submissions/submission_58/tools/build.py NAME [NAME ...]
 
+  x<NAME>       NAME plus tools/speed_patch.py (output-identical)
   rf<ID>        route ID forced from step 144 (the day-27 switch to route 2 kept)
   tb_<file>     route table from runs/<file>.json: {"pairs": {"S1|S2": route}, "stages": [...]}
                 (stages: [{"step": s, "from": [routes], "by": "S1|S2|S3...", "table": {...}}])
 Output: submissions/submission_58/build/NAME/main.py (registered in gauntlet.py as NAME).
 """
 import json, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 BASE = os.path.join(ROOT, 'submissions', 'submission_54', 'dist', 'main.py')
@@ -39,6 +41,10 @@ def _s58_stage(observation, step, state):
 
 def build(name):
     src = open(BASE, encoding='utf-8').read()
+    out_name = name
+    fast = name.startswith('x')          # x<variant>: same variant + output-identical speed patch
+    if fast:
+        name = name[1:]
     assert src.count(HOOK) == 1 and src.count('def _router(') == 1
     force, pairs, stages = None, {}, []
     if name.startswith('rf'):
@@ -52,7 +58,10 @@ def build(name):
     src = src.replace(HOOK, "        state['route']=_s58_pick(observation,step,state)\n" + HOOK, 1)
     # stages run every step (cheap) before the day-27 switch
     src = src.replace("    if step>=648 and not state.get('day27'):", "    _s58_stage(observation,step,state)\n    if step>=648 and not state.get('day27'):", 1)
-    d = os.path.join(ROOT, 'submissions', 'submission_58', 'build', name)
+    if fast:
+        import speed_patch
+        src = speed_patch.apply(src)
+    d = os.path.join(ROOT, 'submissions', 'submission_58', 'build', out_name)
     os.makedirs(d, exist_ok=True)
     open(os.path.join(d, 'main.py'), 'w', encoding='utf-8').write(src)
     return d

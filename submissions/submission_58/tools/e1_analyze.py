@@ -144,6 +144,42 @@ def main(paths):
     for lam in (1.0, 4.0, 16.0):
         cv(lambda tr, lam=lam: fit_linear(tr, lam), 'ridge on first-two shop counts lam=%g' % lam)
 
+    # ---- restricted candidate sets and late (staged) choices among tapes sharing a prefix
+    def fit_group(tr, cands, nshops, lam):
+        import numpy as np
+        def fx(v):
+            sh = v['base58']['shops'][:nshops]
+            return [1.0] + [float(sh.count(s)) for s in SHOPS]
+        X = np.array([fx(v) for v in tr.values()])
+        coef = {}
+        for r in cands:
+            y = np.array([v[r]['margin'] - v['base58']['margin'] for v in tr.values()])
+            A = X.T @ X + lam * np.eye(X.shape[1]); A[0, 0] -= lam
+            coef[r] = np.linalg.solve(A, X.T @ y)
+        return lambda v: max(cands, key=lambda r: float(np.array(fx(v)) @ coef[r]))
+
+    def cv_group(name, cands, nshops, lam, sel=lambda v: True):
+        out = []
+        for k in range(K):
+            tr = {w: v for w, v in full.items() if fold[w[0]] != k and sel(v)}
+            te = {w: v for w, v in full.items() if fold[w[0]] == k and sel(v)}
+            pol = fit_group(tr, cands, nshops, lam)
+            out += [v[pol(v)]['margin'] - v['base58']['margin'] for v in te.values()]
+        fixed = {r: mse([v[r]['margin'] - v['base58']['margin'] for v in full.values() if sel(v)])[0] for r in cands}
+        print('CV %-46s %+.0f ± %.0f   (fixed: %s)' % (name, *mse(out), ' '.join('%s %+.0f' % kv for kv in sorted(fixed.items(), key=lambda kv: -kv[1])[:4])))
+
+    ny = lambda v: pair(v).count('YARN_STORE') == 0
+    fam105 = [r for r in ('rf105', 'rf108', 'rf120', 'rf121', 'rf122', 'rf124') if r in routes]
+    fam109 = [r for r in ('rf109', 'rf126', 'rf128') if r in routes]
+    top = [r for r in ('rf105', 'rf106', 'rf107', 'rf120', 'rf124', 'rf0', 'rf2', 'rf100') if r in routes]
+    print()
+    for lam in (8.0, 32.0, 128.0):
+        cv_group('non-yarn: top-8 by 2 shops lam=%g' % lam, top, 2, lam, ny)
+    for n in (2, 5, 7):
+        cv_group('non-yarn: 105 family by first %d shops (d21 split)' % n, fam105, n, 32.0, ny)
+    for n in (2, 4):
+        cv_group('yarn: 109 family by first %d shops (d12 split)' % n, fam109 + ['rf9'], n, 32.0, lambda v: not ny(v))
+
 
 if __name__ == '__main__':
     main(sys.argv[1:])
