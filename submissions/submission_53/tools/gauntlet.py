@@ -31,6 +31,12 @@ AGENTS = {
     "herd_safe": "other_people/herd_safe_v3/main.py",  # extracted from herd-safe-v3 notebook cell 3
     "wonderful": "other_people/a_wonderful_life_main.py",
     "cha22": "other_people/cha22/main.py",
+    # public notebooks pulled 2026-09-25 (kernel outputs)
+    "harvest_ledger": "other_people/harvest_ledger/main.py",
+    "shepherds": "other_people/shepherds/main.py",
+    "evgen": "other_people/evgen/main.py",
+    "v9_4": "other_people/v9_4/main.py",
+    "hybrid59": "other_people/hybrid59/main.py",
     "sub50": "submissions/submission_50/dist/main.py",
 }
 # sub 53 candidates: every build/<name>/main.py is registered as <name>

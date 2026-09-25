@@ -34,3 +34,4 @@ submissions/submission_*/*.log
 *.log
 *.json.gz
 submissions/submission_53/runs/sub50_episodes.csv
+*.parquet

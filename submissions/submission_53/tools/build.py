@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT.parent / "submission_50" / "dist" / "main.py"
 LAYER = ROOT / "src" / "px_layer.py"
 NR = ROOT / "src" / "nr_layer.py"
+SO = ROOT / "src" / "so_layer.py"
 
 # name -> overrides. sub53: the submitted build (sub 50 + PX). nr4: + src/nr_layer.py (outermost).
 # The nr1-nr3 layer variants (DROP-and-sell, floor clip, idle use) were measured and removed.
@@ -22,8 +23,22 @@ VARIANTS = {
     'sub53': '',
     'px5_gate4': '',
     'nr4': '',
+    # 2026-09-25 ladder audit: clones front-run our milk late (days 22+ they sell first 2.5x as often);
+    # the armed dump covers strawberry and wool only. nr4m: + milk in the armed dump. Refuted (gauntlet -$72).
+    'nr4m': "_PX_ITEMS = ('STRAWBERRY', 'WOOL', 'MILK')\n",
+    # 2026-09-25: SELL slot order (src/so_layer.py, outermost) on top of nr4. Both refuted (~-$200 margin).
+    'so_s': "_SO_MODE = 'static'\n",
+    'so_r': "_SO_MODE = 'rival'\n",
+    # 2026-09-25 field study: deliver premium harvests early (src/dd_layer.py, outermost, on nr4).
+    # Gated version +$105 +- 85 margin (n=36); dd1 = dd2 = dd1w. Labor-saturated tape; not shipped.
+    'dd1': '',
+    'dd2': "_DD_DMAX = 2\n",
+    'dd1w': "_DD_ITEMS = ('WOOL', 'MILK')\n",
 }
-WITH_NR = {'nr4'}
+WITH_NR = {'nr4', 'nr4m', 'so_s', 'so_r', 'dd1', 'dd2', 'dd1w'}
+WITH_SO = {'so_s', 'so_r'}
+WITH_DD = {'dd1', 'dd2', 'dd1w'}
+DD = ROOT / "src" / "dd_layer.py"
 
 
 def source(name):
@@ -31,6 +46,10 @@ def source(name):
     layer = LAYER.read_text(encoding="utf-8")
     if name in WITH_NR:
         layer += "\n" + NR.read_text(encoding="utf-8")
+    if name in WITH_SO:
+        layer += "\n" + SO.read_text(encoding="utf-8")
+    if name in WITH_DD:
+        layer += "\n" + DD.read_text(encoding="utf-8")
     over = VARIANTS[name]
     return base + "\n" + layer + ("\n# ---- variant %s overrides ----\n%s" % (name, over) if over else "")
 

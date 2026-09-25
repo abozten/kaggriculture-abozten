@@ -1,6 +1,7 @@
 """Fast external gauntlet: same jobs/output as gauntlet.py, run on the bare official interpreter.
 
     python tools/gauntlet_fast.py OUT.jsonl CAND1,CAND2 OPP1,OPP2 N_SEEDS [workers] [seed_base]
+    python tools/gauntlet_fast.py --jobs JOBS.json OUT.jsonl [workers]   # explicit [a, b, seed] list
     python tools/gauntlet_fast.py --parity REF.jsonl [N]   # replay N games of REF, require equal money
 
 kaggle_environments' env.run spends ~3/4 of a game on schema validation, state copies and
@@ -80,11 +81,15 @@ def parity(ref, n):
 def main():
     if sys.argv[1] == "--parity":
         sys.exit(0 if parity(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 11) else 1)
-    out, cands, opps, n = sys.argv[1], sys.argv[2].split(","), sys.argv[3].split(","), int(sys.argv[4])
-    workers = int(sys.argv[5]) if len(sys.argv) > 5 else 11
-    base = int(sys.argv[6]) if len(sys.argv) > 6 else 424243
-    seeds = [base + 104729 * i for i in range(n)]
-    jobs = [(c, o, s) for c in cands for o in opps for s in seeds] + [(o, c, s) for c in cands for o in opps for s in seeds]
+    if sys.argv[1] == "--jobs":   # explicit [[a, b, seed], ...] list, e.g. tools/ladder_bench.py
+        out, jobs = sys.argv[3], [tuple(j) for j in json.load(open(sys.argv[2]))]
+        workers = int(sys.argv[4]) if len(sys.argv) > 4 else 11
+    else:
+        out, cands, opps, n = sys.argv[1], sys.argv[2].split(","), sys.argv[3].split(","), int(sys.argv[4])
+        workers = int(sys.argv[5]) if len(sys.argv) > 5 else 11
+        base = int(sys.argv[6]) if len(sys.argv) > 6 else 424243
+        seeds = [base + 104729 * i for i in range(n)]
+        jobs = [(c, o, s) for c in cands for o in opps for s in seeds] + [(o, c, s) for c in cands for o in opps for s in seeds]
     done = set()
     if os.path.exists(out):
         for line in open(out):

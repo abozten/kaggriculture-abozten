@@ -70,6 +70,30 @@ Measured and removed:
     python tools/build.py nr4                   # -> build/nr4/main.py
     python tools/build.py --dist nr4            # to ship it
 
+## Ladder audit, 2026-09-25 (115 sub 53 ladder games, 2582 rating)
+
+Record 84-30 against other teams, plus 1 game vs our own sub. 22 of the 30 losses are by less than $1.1k, against opponents who play our route (same land days, same production).
+
+- **Opponent identity.**
+  - Found by re-feeding the opponent's observations to public agents and taking the longest exact action prefix (`runs/ident_sub53lad.jsonl`).
+  - Exact cha22 12 games (6-6); cha22 forks 15, herd_safe and forks 13, v57 forks 8, harvest_ledger and forks 9.
+  - 49 opponents are unidentified private agents (39-10).
+- **Vs clones the loss is sale price, not production.** Units, hires and animals are identical.
+  - Milk is front-run late: from day 22 the rival sells first 2.5× as often.
+  - Vs exact cha22: milk −$513/game, wool −$529.
+- **The gate armed in 82 of 114 games**, re-fed exactly through `dist/main.py`.
+  - The re-feed matches the recorded actions in 111 of 114 games; the other 3 differ by one action at step 623.
+
+**Ladder bench** (`tools/ladder_bench.py`): replay files carry `info.seed`, and `seed=info.seed` reproduces a ladder game exactly (17/17 exact-opponent worlds reproduced to the dollar). It replays the 63 identified ladder worlds, both seats, with `gauntlet_fast.py --jobs`.
+
+| paired, same games | ladder worlds (126) | gauntlet 9200001+ (192) |
+|---|---|---|
+| nr4 vs sub53 | margin **+$117 ± 27**, own +$73 | (holdout h1: +$111 ± 17) |
+| nr4m (milk in the armed dump) vs nr4 | +$53 ± 50, own −$149 | −$72 ± 19 |
+| so_s / so_r (SELL slot order, `src/so_layer.py`) vs nr4 | −$211 / −$191 | −$246 / −$229 |
+
+Only nr4 survives. Slot order: the engine settles orders slot by slot, but same-slot ties outnumber contested slots about 8:1, so any reorder breaks ties against us.
+
 ## Build / test
 
     python tools/build.py --dist sub53     # -> dist/main.py + dist/submission.tar.gz
