@@ -38,6 +38,7 @@ ONGOING_EAGER = True       # pick tomato/strawberry as soon as they bear (held f
 EAGER_UNTIL = 30           # animal products are collected as soon as they exist (all season: holding caps yields and sells into the late crash)
 import os
 ROUTE_BUDGET = float(os.environ.get("SUB52_ROUTE_BUDGET", 5.0))   # seconds, safety cap (the solver is bounded by evaluations)
+ROUTE_EVALS = int(os.environ.get("SUB52_ROUTE_EVALS", 120000))     # route evaluations per fleet size (tools/routebudget.py: 120k finds ~$45 cheaper fleets)
 STOLE = object()
 ROUTING = True             # daily VRP routes (routing.py) instead of greedy claims
 OP_VALUE = {"FEED": 6, "WATER": 3, "HARVEST": 3, "CARE": 2, "PLANT": 2, "PLACE": 6, "BUILD": 3,
@@ -134,7 +135,9 @@ PLAN_DSM = dict(
     filler=dict(carrot_frac=0.2, last_day=26),
 )
 PLANS = {"fidelity": PLAN, "sub50": PLAN_SUB50, "dsm": PLAN_DSM}
-PLAN = PLANS[os.environ.get("SUB52_DEFAULT_PLAN", "dsm")]
+PLAN = PLANS[os.environ.get("SUB52_DEFAULT_PLAN", "sub50")]   # PLAN.md §9.3: vs cha22 the tape's farm beats DSM's consensus plan by +$9.1k margin
+if os.environ.get("SUB52_CARROT_FRAC"):   # share of the wheat/carrot filler planted as carrots
+    PLAN = dict(PLAN, filler=dict(PLAN["filler"], carrot_frac=float(os.environ["SUB52_CARROT_FRAC"])))
 
 
 # --------------------------------------------------------------------------- helpers
@@ -883,7 +886,7 @@ class Farm:
         stops = self.stops_for(farm, jobs, hour)
         fleet = self.fleet(farm, private, hour, can_hire)
         budget = ROUTE_BUDGET if hour == 0 else ROUTE_BUDGET / 2
-        n, routes, dropped, ov = solve(stops, fleet, budget=budget, fixed=max(units, min(CHEAP_UNITS, len(fleet)) if hour <= 3 else units), hint=self.route_n if hour == 0 else units)
+        n, routes, dropped, ov = solve(stops, fleet, budget=budget, fixed=max(units, min(CHEAP_UNITS, len(fleet)) if hour <= 3 else units), hint=self.route_n if hour == 0 else units, evals=ROUTE_EVALS)
         self.log["dropped_last"] = (obs["day"], hour, len(dropped), n, ov)
         self.routes = {u: list(rt) for u, rt in enumerate(routes)}
         self.route_n = max(units, n)

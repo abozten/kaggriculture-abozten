@@ -363,3 +363,42 @@ These effects stay within ±$0.5k noise, so they are not adopted yet:
 | sub 53 | $90.7k | +$0.3k | 12/16 |
 
 Paired, sub 52 is −$41.9k ± 2.0k behind sub 53.
+
+### 9.3 Exact routing benchmark and the plan against cha22 (2026-09-25)
+
+**Router vs exact solvers** (`tools/routedump.py` records the hour 0-3 routing instances of real games, 375 instances from 4 games vs cha22):
+- CP-SAT on the full 75-stop × 14-unit model (`tools/cpvrp.py`) finds nothing useful in 60 s; its bound stays weak.
+- OR-Tools' routing solver (`tools/orvrp.py`: guided local search, pickups as optional shed visits with input counters, soft deadlines, fib hire costs), 30 s per instance, 79 hour-0 instances from day 10:
+  - units: same in 68 cases, one fewer in 7 (days 15-27), 3-4 fewer on day 29 (only the CHEAP_UNITS morning floor);
+  - hire cost −$19 per instance; deadline lateness 28 → 16 turns; moves −1.6.
+- routing.py itself, with 120k evaluations instead of 30k (`tools/routebudget.py`), finds fleets $44.6 cheaper per instance than it did in the games, which beats OR-Tools on hire cost by $29. It takes 1.1 s on average and 2.4 s at most. 480k evaluations add nothing.
+- A higher lateness weight trades hires for punctuality: `SUB52_LATE=6` −$32 per instance with lateness 25; 15 → −$30 with lateness 24.
+- **End to end vs cha22** (seeds 9800001+, 16 × 2 seats, paired):
+
+| variant | margin change | own money change |
+|---|---|---|
+| 120k evaluations | +$689 ± 691 | −$411 |
+| 120k + LATE 6 | +$92 ± 1,714 | −$3,648 |
+
+  Base sub 52 here: $72.2k vs $126.0k, margin −$53.9k, 0/32 wins. **The router is not the bottleneck.** `SUB52_ROUTE_EVALS` now defaults to 120000 (neutral, about 20 s more per game).
+
+**Labor audit** (`submission_57/tools/labor.py`, now accepts `sub52`): from day 11 sub 52 runs 0.52-0.54 ops per unit-turn with zero idle and 0.85-0.95 moves per op, which is tape parity (0.53, 0.80). Days 0-5 idle 41% (8 cheap morning hands, about $33 a day).
+
+**Plan vs cha22.**
+- `SUB52_DEFAULT_PLAN=sub50` (the tape's farm): **+$9,070 ± 2,818 margin** vs the DSM consensus plan (n=32 paired). That is still −$44.1k: $75.0k vs cha22's $119.1k, 0 wins. It is now the default.
+- Item anatomy on 2 games with the tape plan (cha22 minus us):
+  - wool −$19k to −$35k: 129-132 vs 221-282 units, because FEED_SKIP halves care on sheep;
+  - carrot −$10k to −$12k: the plan's filler has no carrots;
+  - tomato −$21k: cha22's tomato crew;
+  - fertilizer −$5k to −$6k;
+  - melon −$5.7k: same units, sold after cha22;
+  - wheat +$8k to +$10k in our favor.
+- Plan-setting variants on the tape plan, all within noise (worlds diverge, so SE is about $2.4k):
+
+| variant | margin change |
+|---|---|
+| FEED_SKIP 0 | −$718 ± 2,399 |
+| FEED_SKIP 1 | +$2,018 ± 2,442 |
+| CARROT_FRAC 0.2 (`SUB52_CARROT_FRAC`) | −$952 ± 1,992 |
+
+**Where the −$44k lives:** with the same plan, the executor earns about $15k less than the tape and gives cha22 about $29k more. The routing and labor numbers above rule out unit work. What is left is **what** gets produced and sold **when**: the tape's shop-driven layers (herd swap, tomato crew, carrot), its sale and race layers, and the melon timing. Next: a per-item, per-day anatomy of sub 52 vs sub 54 on the same seeds against cha22.

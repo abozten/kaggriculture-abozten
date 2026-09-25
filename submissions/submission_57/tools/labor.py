@@ -100,6 +100,11 @@ def play(job):
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             gauntlet._CACHE.clear()
+            if 'sub52' in (a, b):      # sub 52's closed-loop farm.py (env switches apply)
+                sys.path.insert(0, os.path.join(HERE, '..', '..', 'submission_52', 'src'))
+                import importlib, farm
+                importlib.reload(farm)
+                gauntlet._CACHE['sub52'] = farm.agent
             env = make('kaggriculture', configuration={'seed': seed, 'episodeSteps': 720}, debug=False)
             interp0 = env.interpreter
 

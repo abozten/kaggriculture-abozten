@@ -11,6 +11,7 @@ routes by regret insertion and improving them with 2-opt, or-opt, relocate and s
 move helps or the time budget runs out. Stops that do not fit even with the largest fleet are
 dropped lowest-value first.
 """
+import os
 import time
 
 SHED = ((4, 4), (5, 4), (4, 5), (5, 5))
@@ -65,7 +66,7 @@ def shortfall(inv, seq):
     return short
 
 
-LATE = 2.0
+LATE = float(os.environ.get("SUB52_LATE", 2.0))   # cost per turn a stop finishes past its due turn
 
 
 def route_eval(v, stops, route):
