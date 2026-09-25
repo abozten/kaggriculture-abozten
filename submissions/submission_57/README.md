@@ -76,6 +76,36 @@ The tape is at a local optimum for margin in mirror play:
 
 The remaining +$5k of delivery value (o1), and the top teams' own-production edge, can only come from a different plan. That means a new tape or a closed-loop planner, with harvest drop-offs designed in and a farm layout where premium sources sit next to the shed. It cannot come from a layer on this tape.
 
+## Feasibility check: can the tape's own day deliver as it goes? (no)
+
+**Question.** A delivery-first plan needs premium harvests to reach the shed early without dropping any of the tape's work. Is there room for that inside our layout and labor budget?
+
+**How it was tested** (`tools/dayprobe.py`, OR-Tools CP-SAT 9.15). Each logged day, days 11–28, gets the tape's exact effective ops: same units, same start hours and tiles, 24 turns, each op 1 turn, Manhattan walking. The solver re-sequences each unit's day to minimize premium arrival (milk, wool, strawberry). Conservative rules keep the answer a real schedule:
+- ops on the same tile keep their order;
+- consuming ops stay after the op that supplied them;
+- wheat and fertilizer drop-offs only move earlier, and pickups only move later;
+- plant harvests only move earlier.
+
+Hands spawn on whichever shed tile is least crowded, so everything before the last hire of the day (hour 1–2) is frozen. Planning each hand from the farthest shed tile, or with even one extra turn, makes every day infeasible: the tape has no slack at the hand starts. The tape's own schedule passes the model in every day tested ("check" mode).
+
+**Arrival times.** Instant delivery (the o1 bound) would bring premium goods to the shed at the harvest hour, 9.7 on average.
+
+| 72 days (4 games) | mean premium arrival hour | units at the shed before hour 22 |
+|---|---|---|
+| tape | 18.96 | 1,003 / 2,159 |
+| re-sequenced | 18.53 | 1,013 |
+| re-sequenced + optional 1-turn shed PLACE stops | 18.21 | 1,063 |
+
+- On 288 more days (16 games), arrival moves from 19.09 to 18.77.
+- With 180 s and 12 cores per day, the solver's own lower bound still allows only about 2 h earlier on hard days (e.g. 21.0 → 18.9).
+
+**Dollars** (`tools/schedreplay.py`: same seed and opponent, our agent still sets market orders and hires, units follow the schedule).
+- The baseline replay matches the logged game to the dollar.
+- All schedule replays keep the same shop draws (same world) and finish every job; 0–45 ops per game turn into no-ops.
+- Re-sequenced vs base, paired: margin −$5 ± 123 over 8 distinct games (16 rows, seat-swapped copies identical), and −$470 ± 488 over the other 4. That is null.
+
+**Answer.** Our layout, units and turn budget leave room to move premium arrival by under half an hour on average, and at most about 2 hours on hard days. That is worth nothing measurable, against the +$5.2k of instant delivery. The delivery value can't come from scheduling the current tape better. It needs a different farm: premium sources placed on the units' shed paths, or a different labor budget.
+
 ## Tools
 
 | tool | what it does |
@@ -84,4 +114,6 @@ The remaining +$5k of delivery value (o1), and the top teams' own-production edg
 | `tools/tspbound.py` | re-ordering bound on each unit-day's walking |
 | `tools/oracle_shed.py` | oracle_delivery plus the o3/o4 shed-pass patches |
 | `tools/split.py` | paired deltas split by shop world (yarn, milk shop count) |
+| `tools/dayprobe.py` | CP-SAT re-sequencing of the tape's own day (check / reorder / place modes); saves schedules |
+| `tools/schedreplay.py` | replays a logged game with our units following the solved schedules; parity-checked base |
 | `tools/build.py` | builds `build/<name>/main.py` = nr4 + sub 57 layers; builds were deleted and can be rebuilt |

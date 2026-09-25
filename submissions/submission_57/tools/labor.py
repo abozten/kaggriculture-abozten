@@ -7,6 +7,7 @@ Agents come from submission_53/tools/gauntlet.py's registry. A hook on the engin
 _apply_unit_action snapshots the unit's own tile, inventory, position and the shed before
 and after, so each unit-turn is one of:
   MOVE / PASS / <OP> (it changed state) / NOOP_<OP> (silent no-op).
+Each turn row: [step, seat, unit, op, class, x, y, args, harvested {item: n}] (x, y before the action).
 Also logs every premium unit harvested and the step it reached the shed (by DROP/PLACE, or at
 the night drop), and every committed market unit.
 """
@@ -61,12 +62,15 @@ def play(job):
             cls = 'PASS'
         else:
             cls = op if (after[0] != before[0] or after[1] != before[1] or after[2] != before[2]) else 'NOOP_' + op
-        turns.append([cur['step'], s, idx, op, cls, pos[0], pos[1]])
+        gained = {}
         if op == 'HARVEST' and cls == 'HARVEST':
             for it, n in inv2.items():
                 d = n - before[1].get(it, 0)
                 if d > 0:
+                    gained[it] = d
                     open_lots[s].setdefault((idx, it), []).append([d, cur['step']])
+        # [step, seat, unit, op, class, x, y, args, harvested {item: n}]
+        turns.append([cur['step'], s, idx, op, cls, pos[0], pos[1], list(action[1:]), gained])
         if op in ('DROP', 'PLACE'):
             for it, n in before[1].items():
                 d = n - inv2.get(it, 0)
