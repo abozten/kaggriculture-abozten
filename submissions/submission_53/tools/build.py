@@ -34,11 +34,21 @@ VARIANTS = {
     'dd1': '',
     'dd2': "_DD_DMAX = 2\n",
     'dd1w': "_DD_ITEMS = ('WOOL', 'MILK')\n",
+    # courier hand (src/ch_layer.py, outermost, on nr4): pre-harvest milk/wool at dawn, PLACE at the shed.
+    # REFUTED: every variant negative, worse with more hires (ch10 -$1.4k, chT6 -$0.1k margin; n=64).
+    'ch10': '',
+    'ch6': "_KU_VPU = 6.0\n",
+    'ch16': "_KU_VPU = 16.0\n",
+    'chS': "_KU_ITEMS = ('MILK', 'WOOL', 'STRAWBERRY')\n",
+    'chT': "_KU_TRUE_COST = True\n",
+    'chT6': "_KU_TRUE_COST = True\n_KU_VPU = 6.0\n",
 }
-WITH_NR = {'nr4', 'nr4m', 'so_s', 'so_r', 'dd1', 'dd2', 'dd1w'}
+WITH_NR = {'nr4', 'nr4m', 'so_s', 'so_r', 'dd1', 'dd2', 'dd1w', 'ch10', 'ch6', 'ch16', 'chS', 'chT', 'chT6'}
 WITH_SO = {'so_s', 'so_r'}
 WITH_DD = {'dd1', 'dd2', 'dd1w'}
 DD = ROOT / "src" / "dd_layer.py"
+WITH_CH = {'ch10', 'ch6', 'ch16', 'chS', 'chT', 'chT6'}
+CH = ROOT / "src" / "ch_layer.py"
 
 
 def source(name):
@@ -50,6 +60,8 @@ def source(name):
         layer += "\n" + SO.read_text(encoding="utf-8")
     if name in WITH_DD:
         layer += "\n" + DD.read_text(encoding="utf-8")
+    if name in WITH_CH:
+        layer += "\n" + CH.read_text(encoding="utf-8")
     over = VARIANTS[name]
     return base + "\n" + layer + ("\n# ---- variant %s overrides ----\n%s" % (name, over) if over else "")
 

@@ -67,10 +67,21 @@ The within-game margin gap, by item:
 1. **Closed-loop labor plan that delivers as it goes** (the real gap).
    - Target: about $4k from delivery, plus about $10–15k from eggs, tomato and carrot on SE-day-10 land.
    - This is the sub 52 direction, now with exact measuring tools: ladder-world reproduction, per-unit race logs, and oracle patches for single sub-goals.
-2. **Selective courier hand** (small and bounded).
-   - One extra hand, hired after the tape's own hires, harvests pastures at dawn and PLACEs at the shed.
-   - Value is capped at the wool+milk oracle, $3.2k. It costs fib(tape hires) per day ($89–610), so it only pays on low-hire days.
-   - Risk: several parent layers stop working when the hand count differs from what they expect.
+2. **Selective courier hand: built and refuted** (`submission_53/src/ch_layer.py`).
+   - One extra hand harvests the ready pastures at dawn and PLACEs the lot at the shed.
+   - The parent is shown an observation without the courier, so its hand-count checks keep working.
+   - Paired vs sub 54 (8 seeds × 4 lineages × 2 seats, n=64 each): every variant loses, and it gets worse with more hires.
+
+     | variant | margin | own |
+     |---|---|---|
+     | ch10 | −$1.4k ± 0.1k | −$2.4k (rival −$1.0k) |
+     | chT, priced at yesterday's hire count | −$0.3k | |
+     | chT6, fewest hires | −$0.1k ± 0.07k | |
+
+   - Why it loses:
+     - A hire's true cost is fib(the parent's total hires that day), $377–987, because the parent keeps hiring until hour 6.
+     - The parent holds wool to its own schedule, so wool, the oracle's biggest item, never moved.
+   - A name trap for future layers: the base already uses the globals `_CH_*`, and reusing them made the agent call itself forever. Check a prefix with grep against `build/nr4/main.py` first.
 
 ## Tools
 
