@@ -38,6 +38,11 @@ ONGOING_EAGER = True       # pick tomato/strawberry as soon as they bear (held f
 EAGER_UNTIL = 30           # animal products are collected as soon as they exist (all season: holding caps yields and sells into the late crash)
 import os
 ROUTE_BUDGET = float(os.environ.get("SUB52_ROUTE_BUDGET", 5.0))   # seconds, safety cap (the solver is bounded by evaluations)
+PACE_OVERAGE = os.environ.get("SUB52_PACE_OVERAGE", "1") == "1"   # route budget from obs.remainingOverageTime (reactor farms timed out on day 21)
+OVERAGE_RESERVE = 8.0
+HOLD = float(os.environ.get("SUB52_HOLD", 0.0))   # routing: cost per $-turn of premium cargo in pockets (routing.HOLD reads the same switch)
+DROP_EVAL = os.environ.get("SUB52_DROP_EVAL", "0") == "1"   # routing models the courier trips (routing.DROP_V)
+EVAL_RATE = int(os.environ.get("SUB52_EVAL_RATE", 60000))   # route evaluations per second of budget (0: wall-clock budget)
 ROUTE_EVALS = int(os.environ.get("SUB52_ROUTE_EVALS", 120000))     # route evaluations per fleet size (tools/routebudget.py: 120k finds ~$45 cheaper fleets)
 STOLE = object()
 ROUTING = True             # daily VRP routes (routing.py) instead of greedy claims
@@ -65,6 +70,10 @@ FILL_RESERVED = os.environ.get("SUB52_FILL_RESERVED", "1") == "1"   # reserved t
 FERT_LEAD = int(os.environ.get("SUB52_FERT_LEAD", 1))       # days from placing an animal to selling its fertilizer (forecast)
 CHEAP_UNITS = int(os.environ.get("SUB52_CHEAP_UNITS", 8))   # morning crew floor: hires this cheap (fib) are worth finishing early
 SPEND_DOWN = os.environ.get("SUB52_SPEND_DOWN", "1") == "1"   # forecast keeps only the net shortfall (DSM ends day 0 at $2: feed is bought from the next morning's sales)
+COURIER_CAP = int(os.environ.get("SUB52_COURIER_CAP", 0))   # cargo worth this much is delivered at once, even with premium harvests queued next (day-10 melons rode overnight)
+PREMIUM_NEAR = tuple(c for c in os.environ.get("SUB52_PREMIUM_NEAR", "").split(",") if c)   # these crops take the tiles nearest the shed (delivery oracle: ~$1k per turn of latency)
+NEAR_DIST = float(os.environ.get("SUB52_NEAR_DIST", 3))
+PASS_DROP = tuple(float(x) for x in os.environ.get("SUB52_PASS_DROP", "").split(",") if x)   # (extra turns, $): premium cargo goes via the shed when the detour is small
 COURIER_FINISH = os.environ.get("SUB52_COURIER_FINISH", "1") == "1"   # couriers first finish premium harvests queued next on their route
 DUE_RIPE = os.environ.get("SUB52_DUE_RIPE", "1") == "1"   # ripe one-time premium crops (melon, decays from age 11) get a VRP deadline
 IDLE_DROP = os.environ.get("SUB52_IDLE_DROP", "1") == "1"   # a unit with nothing to do carries its sellable goods to the shed (day 1: 3 of 5 fertilizer rode in pockets)
@@ -75,9 +84,16 @@ SKIP_OP_COST = float(os.environ.get("SUB52_SKIP_OP_COST", 30))   # $ per unit-op
 SPENT_DIG = int(os.environ.get("SUB52_SPENT_DIG", 0))   # up to this day, an ongoing crop past its last production is dug and replanted at once (DSM digs strawberries at age 16; we left them to rot: +32 tile-days)
 FERT_BUY = os.environ.get("SUB52_FERT_BUY", "1") == "1"   # buy fertilizer for FERTILIZE / new filler plantings (DSM never buys; we bought $1.9k while selling our own)
 FERT_KEEP = int(os.environ.get("SUB52_FERT_KEEP", 0))   # extra fertilizer held back from sale (tomorrow's new wheat/carrot plantings)
+SKIP_EXEMPT = tuple(a for a in os.environ.get("SUB52_SKIP_EXEMPT", "").split(",") if a)   # animals always fed+cared (wool: skip halves sheep output)
 _SKIP = {}                  # animal -> skip feed on non-production days (set each step from prices)
 DUE_RIPE_TURN = int(os.environ.get("SUB52_DUE_RIPE_TURN", 14))   # ripe-premium deadline (DSM sells day-10 melons from hour 9)
 CHOOSE_DAYS = tuple(int(d) for d in os.environ.get("SUB52_CHOOSE", "").split(",") if d)   # shop-matched plan switch days (shops appear days 3, 6, 9)
+REACTOR_MODE = int(os.environ.get("SUB52_REACTOR", "0"))   # 1: DSM's daily decisions from state + shops (reactor.py); 2: only their shop-specific part, added to the default plan
+REACTOR = REACTOR_MODE > 0
+REACTOR_FULL = tuple(k for k in os.environ.get("SUB52_REACTOR_FULL", "").split(",") if k)   # mode 2: kinds taken from the full daily prediction
+FORESIGHT = int(os.environ.get("SUB52_FORESIGHT", 0))   # oracle: reactor sees this many future shops (needs SUB52_FUTURE_SHOPS)
+REACTOR_NEG = os.environ.get("SUB52_REACTOR_NEG", "0") == "1"   # mode 2: negative shop reactions cancel pending base-plan events
+REACTOR_KINDS = tuple(k for k in os.environ.get("SUB52_REACTOR_KINDS", "CARROT,GOOSE,TOMATO,SHEEP,COW,STRAWBERRY").split(",") if k)
 LIBRARY_PATH = os.environ.get("SUB52_LIBRARY") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "plans.json")
 LIBRARY_EXCLUDE = os.environ.get("SUB52_LIBRARY_EXCLUDE", "")   # evaluation: leave this episode's own plan out
 
@@ -134,8 +150,12 @@ PLAN_DSM = dict(
             _E(12, "crop", "STRAWBERRY", 3), _E(12, "crop", "TOMATO", 1), _E(13, "crop", "STRAWBERRY", 1)],
     filler=dict(carrot_frac=0.2, last_day=26),
 )
-PLANS = {"fidelity": PLAN, "sub50": PLAN_SUB50, "dsm": PLAN_DSM}
-PLAN = PLANS[os.environ.get("SUB52_DEFAULT_PLAN", "sub50")]   # PLAN.md §9.3: vs cha22 the tape's farm beats DSM's consensus plan by +$9.1k margin
+# Reactor plan: only DSM's land timetable (NE day 6, SW day 9, SE day 10 in every game) is fixed; crop and
+# animal events are added each morning by reactor.decide (carrots are predicted, so no carrot filler).
+PLAN_REACTOR = dict(events=[dict(day=6, type="land"), dict(day=9, type="land"), dict(day=10, type="land")],
+                    filler=dict(carrot_frac=0.0, last_day=26))
+PLANS = {"fidelity": PLAN, "sub50": PLAN_SUB50, "dsm": PLAN_DSM, "reactor": PLAN_REACTOR}
+PLAN = PLANS[os.environ.get("SUB52_DEFAULT_PLAN", "reactor" if REACTOR_MODE == 1 else "sub50")]   # PLAN.md §9.3: vs cha22 the tape's farm beats DSM's consensus plan by +$9.1k margin
 if os.environ.get("SUB52_CARROT_FRAC"):   # share of the wheat/carrot filler planted as carrots
     PLAN = dict(PLAN, filler=dict(PLAN["filler"], carrot_frac=float(os.environ["SUB52_CARROT_FRAC"])))
 
@@ -375,6 +395,9 @@ class Farm:
         self._why, self._target, self._last_move, self._last_target = "other", None, {}, {}
         self.day = -1
         self.chosen_day = -1
+        self.reacted_day, self.react_acc, self.react_shops = -1, {}, 0
+        self._px = {}
+        self.react_acc_full = {}
         self.log = {"hires": [0] * 30, "ops": [0] * 30, "moves": [0] * 30, "idle": [0] * 30, "by_op": [dict() for _ in range(30)]}
 
     # ---- daily manager ------------------------------------------------------
@@ -433,6 +456,61 @@ class Farm:
                 del self.reserved[q]
         self.log.setdefault("chosen", []).append((day, best.get("team"), best.get("ep"), best["shops"][:len(shops)]))
 
+    def react(self, obs):
+        """Reactor morning: unbooked remainders of past crop/animal events are dropped (today's
+        prediction already sees the state they left), then today's predicted events are appended."""
+        import reactor
+        day = obs["day"]
+        for i, e in enumerate(self.plan["events"]):
+            if e["type"] in ("crop", "animal") and e["day"] < day and (REACTOR_MODE == 1 or e.get("src") == "r"):
+                e["n"] = min(e["n"], self.event_reserved.get(i, 0))
+        if REACTOR_MODE == 2:
+            if REACTOR_FULL:                         # these kinds follow DSM's full daily decision
+                full, _ = reactor.decide(obs, self.react_acc_full)
+                for typ, what, n in full:
+                    if what in REACTOR_FULL:
+                        self.plan["events"].append(dict(day=day, type=typ, n=n, src="r", **({"kind": what} if typ == "animal" else {"crop": what})))
+                        self.log.setdefault("react", []).append((day, [(day, what, n)]))
+            shops = list(obs["town"]["unlocked_shops"])
+            if FORESIGHT:                            # oracle: the next FORESIGHT shops are known early (CRN worlds)
+                future = [x for x in os.environ.get("SUB52_FUTURE_SHOPS", "").split(",") if x]
+                shops = shops + future[len(shops):len(shops) + FORESIGHT]
+            k = len(shops)
+            if k <= self.react_shops:
+                return
+            self.react_shops = k                     # react once per shop reveal, for the next days
+            if FORESIGHT:
+                obs = dict(obs, town=dict(obs["town"], unlocked_shops=shops))
+            new, pred = reactor.decide_delta(obs, self.react_acc, tuple(x for x in REACTOR_KINDS if x not in REACTOR_FULL), REACTOR_NEG)
+            for d, typ, what, n in [e for e in new if e[3] < 0]:
+                self.cancel(d, typ, what, -n)
+            new = [e for e in new if e[3] > 0]
+        else:
+            new, pred = reactor.decide(obs, self.react_acc)
+            new = [(day, typ, what, n) for typ, what, n in new]
+        for d, typ, what, n in new:
+            self.plan["events"].append(dict(day=d, type=typ, n=n, src="r", **({"kind": what} if typ == "animal" else {"crop": what})))
+        self.log.setdefault("react", []).append((day, [(d, w, n) for d, _, w, n in new]))
+
+    def cancel(self, day, typ, what, n):
+        """Remove up to n not-yet-done units of pending base-plan events (today, then the soonest ahead)."""
+        key = "kind" if typ == "animal" else "crop"
+        for i, e in sorted(enumerate(self.plan["events"]), key=lambda ie: ie[1]["day"]):
+            if n <= 0:
+                break
+            if e["type"] != typ or e.get(key) != what or e["day"] < day or e.get("src") == "r" or e["day"] > day + RESERVE_LEAD:
+                continue
+            k = min(n, e["n"])
+            e["n"] -= k; n -= k
+            extra = self.event_reserved.get(i, 0) - e["n"]
+            for q, r in list(self.reserved.items()):
+                if extra <= 0:
+                    break
+                if r[0] == typ and r[1] == what and r[2] == e["day"]:
+                    del self.reserved[q]; extra -= 1
+                    self.event_reserved[i] -= 1
+        self.log.setdefault("cancel", []).append((day, what, n))
+
     def reserve(self, obs, farm):
         """Reserve available tiles for due and upcoming events, retrying any unassigned remainder.
         Completed reservations count toward their event so they are never booked twice."""
@@ -459,8 +537,10 @@ class Farm:
                 ready = sorted(((x, y) for y in range(BOARD) for x in range(BOARD)
                                 if (x, y) not in self.reserved and isinstance(farm["tiles"][y][x], dict)
                                 and farm["tiles"][y][x].get("kind") == struct and not farm["tiles"][y][x].get("animal")),
-                               key=lambda p: (shed_dist(p), p)) if CHOOSE_DAYS else []
+                               key=lambda p: (shed_dist(p), p)) if CHOOSE_DAYS or REACTOR else []
                 cands = ready + cands                 # housing left empty (e.g. by a plan switch) first
+            elif PREMIUM_NEAR and e["crop"] in PREMIUM_NEAR:
+                cands.sort(key=lambda p: (abs(shed_dist(p) - NEAR_DIST), p))   # DSM: melons ~3.5 from the shed, animals take ring 1
             else:
                 cands.sort(key=lambda p: (-shed_dist(p), p))
             assigned = cands[:remaining]
@@ -530,7 +610,7 @@ class Farm:
         if FEED_SKIP:
             px = obs["market"]["prices"]
             for a, row in ANIMALS.items():
-                _SKIP[a] = px.get(row[5], 0) * SALE_HAIRCUT < FEED_SKIP * (px.get("WHEAT", 0) + 2 * SKIP_OP_COST)
+                _SKIP[a] = a not in SKIP_EXEMPT and px.get(row[5], 0) * SALE_HAIRCUT < FEED_SKIP * (px.get("WHEAT", 0) + 2 * SKIP_OP_COST)
         self.smooth(farm, day)
         for p in self.holds:
             t = farm["tiles"][p[1]][p[0]]
@@ -860,7 +940,12 @@ class Farm:
                 due = DUE_FEED
             elif DUE_RIPE and "HARVEST" in ops and isinstance(t, dict) and t.get("kind") == "PLANT"                     and t["crop"] in PREMIUM and not CROPS[t["crop"]][5]:
                 due = DUE_RIPE_TURN
-            stops.append(Stop(p, len(ops), need, val, key=p, gain=stop_gain(t, ops), due=due))
+            cargo = 0.0
+            if (HOLD or DROP_EVAL) and "HARVEST" in ops and isinstance(t, dict):
+                prod = t.get("crop") if t.get("kind") == "PLANT" else ANIMALS[t["animal"]][5] if t.get("animal") else None
+                if prod in PREMIUM:
+                    cargo = max(1, t.get("yield_units", 0)) * self._px.get(prod, 0)
+            stops.append(Stop(p, len(ops), need, val, key=p, gain=stop_gain(t, ops), due=due, cargo=cargo))
         return stops
 
     def fleet(self, farm, private, hour, extra):
@@ -868,7 +953,9 @@ class Farm:
         (spawning on shed tiles next turn, least-occupied first)."""
         pos = [tuple(farm["farmer"])] + [tuple(p) for p in farm.get("hands") or []]
         invs = private["inventories"]
-        vs = [Vehicle(p, hour, dict(invs[u]) if u < len(invs) else {}, end=SHIFT_END) for u, p in enumerate(pos)]
+        vs = [Vehicle(p, hour, dict(invs[u]) if u < len(invs) else {}, end=SHIFT_END,
+                      cargo=sum(n * self._px.get(k, 0) for k, n in (invs[u] if u < len(invs) else {}).items() if k in PREMIUM) if HOLD or DROP_EVAL else 0.0)
+              for u, p in enumerate(pos)]
         occ = {s_: 0 for s_ in SHED}
         for p in pos:
             if p in occ:
@@ -883,10 +970,18 @@ class Farm:
         hour = obs["hour"]
         units = 1 + len(farm.get("hands") or [])
         can_hire = 0 if hour > 3 else MAX_UNITS - units
+        self._px = obs["market"]["prices"]
         stops = self.stops_for(farm, jobs, hour)
         fleet = self.fleet(farm, private, hour, can_hire)
         budget = ROUTE_BUDGET if hour == 0 else ROUTE_BUDGET / 2
-        n, routes, dropped, ov = solve(stops, fleet, budget=budget, fixed=max(units, min(CHEAP_UNITS, len(fleet)) if hour <= 3 else units), hint=self.route_n if hour == 0 else units, evals=ROUTE_EVALS)
+        if PACE_OVERAGE:   # actTimeout is 1 s; the game's 60 s overage bank is shared by the remaining hour 0-3 solves
+            left = max(1, (LAST_DAY - obs["day"]) * 4 + 4 - min(hour, 3))
+            share = max(0.0, obs.get("remainingOverageTime", 60) - OVERAGE_RESERVE) / left
+            budget = min(budget, 0.8 + share * (2.0 if hour == 0 else 0.67))
+        evals = ROUTE_EVALS
+        if PACE_OVERAGE and EVAL_RATE:   # deterministic: the budget is spent as evaluations; wall clock is only a safety cap
+            evals, budget = min(ROUTE_EVALS, int(budget * EVAL_RATE)), budget * 2.5
+        n, routes, dropped, ov = solve(stops, fleet, budget=budget, fixed=max(units, min(CHEAP_UNITS, len(fleet)) if hour <= 3 else units), hint=self.route_n if hour == 0 else units, evals=evals)
         self.log["dropped_last"] = (obs["day"], hour, len(dropped), n, ov)
         self.routes = {u: list(rt) for u, rt in enumerate(routes)}
         self.route_n = max(units, n)
@@ -1011,6 +1106,9 @@ class Farm:
         if hour == 0 and day in CHOOSE_DAYS and self.chosen_day != day:
             self.chosen_day = day
             self.choose_plan(obs)
+        if hour == 0 and REACTOR and self.reacted_day != day:
+            self.reacted_day = day
+            self.react(obs)
         self.reserve(obs, farm)
         jobs = self.jobs(obs, farm, private)
         positions = [tuple(farm["farmer"])] + [tuple(p) for p in farm.get("hands") or []]
@@ -1051,12 +1149,19 @@ class Farm:
                 inv = invs[u] if u < len(invs) else {}
                 val = sum(n * px.get(k, 0) for k, n in inv.items() if k in PREMIUM)
                 if val >= COURIER and hour <= 21 and shed_dist(positions[u]) <= 23 - hour:
-                    if COURIER_FINISH and any(
+                    if COURIER_FINISH and not (COURIER_CAP and val >= COURIER_CAP) and any(
                             "HARVEST" in jobs.get(q, ()) and isinstance(farm["tiles"][q[1]][q[0]], dict)
                             and (farm["tiles"][q[1]][q[0]].get("crop") in PREMIUM or farm["tiles"][q[1]][q[0]].get("animal"))
                             for q in (self.routes.get(u) or [])[:3]):
                         continue                  # harvest the premium tiles queued next first, carry them together
                     self.couriers.add(u)
+                elif PASS_DROP and val >= PASS_DROP[1] and positions[u] not in SHED and hour <= 22:
+                    nxt = (self.routes.get(u) or [None])[0]   # the shed is (almost) on the way to the next stop
+                    if nxt is not None:
+                        pos_ = positions[u]
+                        s_ = min(SHED, key=lambda q: dist(pos_, q) + dist(q, nxt))
+                        if dist(pos_, s_) + 1 + dist(s_, nxt) - dist(pos_, nxt) <= PASS_DROP[0]:
+                            self.couriers.add(u)
         if self.buy_key != (day, hour):
             self.buy_key = (day, hour)
             est = farm["money"] + sum(max(0, private["shed"].get(it, 0)) * obs["market"]["prices"].get(it, 0) * 0.8

@@ -28,9 +28,10 @@ def near_shed(p):
 
 
 class Stop:
-    __slots__ = ("pos", "service", "need", "value", "key", "gain", "due")
+    __slots__ = ("pos", "service", "need", "value", "key", "gain", "due", "cargo")
 
-    def __init__(self, pos, service, need=None, value=1.0, key=None, gain=None, due=None):
+    def __init__(self, pos, service, need=None, value=1.0, key=None, gain=None, due=None, cargo=0.0):
+        self.cargo = cargo              # $ of premium goods the stop puts in the unit's pockets (HOLD)
         self.due = due                  # soft deadline (turn); lateness costs LATE per turn
         self.pos = pos
         self.service = service
@@ -41,9 +42,10 @@ class Stop:
 
 
 class Vehicle:
-    __slots__ = ("pos", "t0", "inv", "end")
+    __slots__ = ("pos", "t0", "inv", "end", "cargo")
 
-    def __init__(self, pos, t0, inv=None, end=DAY_END):
+    def __init__(self, pos, t0, inv=None, end=DAY_END, cargo=0.0):
+        self.cargo = cargo
         self.pos = pos
         self.t0 = t0
         self.inv = inv or {}
@@ -69,8 +71,16 @@ def shortfall(inv, seq):
 LATE = float(os.environ.get("SUB52_LATE", 2.0))   # cost per turn a stop finishes past its due turn
 
 
+DROP_V = float(os.environ.get("SUB52_COURIER", 800)) if os.environ.get("SUB52_DROP_EVAL", "0") == "1" else 0.0
+DROP_CAP = float(os.environ.get("SUB52_COURIER_CAP", 0))
+HOLD_ABS = float(os.environ.get("SUB52_HOLD_ABS", 0.0))   # turns of cost per $ x delivery turn (with DROP_EVAL)
+_HELD = [0.0]
+
+
 def route_eval(v, stops, route):
-    """(turn the route finishes incl. the pickup detour, total lateness past the stops' due turns)."""
+    """(turn the route finishes incl. the pickup detour, total lateness past the stops' due turns).
+    With DROP_EVAL the courier rule is part of the route: after a stop, cargo worth DROP_V goes to the
+    shed (unless the next stop is another premium harvest and the cargo is under DROP_CAP)."""
     t = v.t0
     pos = v.pos
     types = len(shortfall(v.inv, [stops[i] for i in route]))
@@ -79,6 +89,28 @@ def route_eval(v, stops, route):
         t += dist(pos, s) + types
         pos = s
     late = 0
+    if DROP_V:
+        cargo = v.cargo
+        held = 0.0
+        n = len(route)
+        for k, i in enumerate(route):
+            st = stops[i]
+            t += dist(pos, st.pos) + st.service
+            pos = st.pos
+            if st.due is not None and t > st.due:
+                late += t - st.due
+            if st.cargo:
+                cargo += st.cargo
+            if cargo >= DROP_V and not (k + 1 < n and stops[route[k + 1]].cargo and cargo < DROP_CAP):
+                s = near_shed(pos)
+                t += dist(pos, s) + 1
+                pos = s
+                held += cargo * t
+                cargo = 0.0
+        if cargo:
+            held += cargo * max(t, DAY_END)
+        _HELD[0] = held
+        return t, late
     for i in route:
         st = stops[i]
         t += dist(pos, st.pos) + st.service
@@ -96,10 +128,41 @@ def route_time(v, stops, route):
 EVALS = [0]
 
 
+HOLD = float(os.environ.get("SUB52_HOLD", 0.0))   # turns of cost per $-turn premium cargo rides in pockets before the shed
+
+
+def hold_cost(v, stops, route):
+    """$-turns of premium cargo held: each harvest's cargo rides from its stop until the unit walks
+    back to the shed after its last stop (goods still held at midnight are sold next morning)."""
+    t = v.t0
+    pos = v.pos
+    types = len(shortfall(v.inv, [stops[i] for i in route]))
+    if types:
+        s = near_shed(pos)
+        t += dist(pos, s) + types
+        pos = s
+    held = [(v.cargo, t)] if v.cargo else []
+    for i in route:
+        st = stops[i]
+        t += dist(pos, st.pos) + st.service
+        pos = st.pos
+        if st.cargo:
+            held.append((st.cargo, t))
+    if not held:
+        return 0.0
+    drop = min(t + dist(pos, near_shed(pos)) + 1, DAY_END)
+    return sum(c * (drop - t_i) for c, t_i in held)
+
+
 def cost(v, stops, route):
     EVALS[0] += 1
     t, late = route_eval(v, stops, route)
-    return BIG * max(0, t - v.end) + (t - v.t0) + LATE * late
+    c = BIG * max(0, t - v.end) + (t - v.t0) + LATE * late
+    if HOLD:
+        c += HOLD * hold_cost(v, stops, route)
+    if DROP_V and HOLD_ABS:
+        c += HOLD_ABS * _HELD[0]
+    return c
 
 
 class Solver:

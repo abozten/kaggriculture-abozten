@@ -402,3 +402,166 @@ Paired, sub 52 is −$41.9k ± 2.0k behind sub 53.
 | CARROT_FRAC 0.2 (`SUB52_CARROT_FRAC`) | −$952 ± 1,992 |
 
 **Where the −$44k lives:** with the same plan, the executor earns about $15k less than the tape and gives cha22 about $29k more. The routing and labor numbers above rule out unit work. What is left is **what** gets produced and sold **when**: the tape's shop-driven layers (herd swap, tomato crew, carrot), its sale and race layers, and the melon timing. Next: a per-item, per-day anatomy of sub 52 vs sub 54 on the same seeds against cha22.
+
+## 10. The reactor: DSM's shop reactions planned by farm.py (2026-09-26)
+
+Goal (user): beat sub 58 with an agent that plans DSM's reactions itself (sub 59 showed the edge over sub 58 is the reaction to shops 4-6, and tape routing cannot carry it). Base: farm.py.
+
+**Reactor fit** (`tools/fit_reactor.py` → `src/reactor_params.json`, 1.5 MB). One gradient-boosted model per daily decision, fitted on 915 DSM games (`scratch/dsm_bc/rows.jsonl`, 26.7k seat-days). It uses structural features only: day, cash, land, own and rival tile composition, shed animals, seeds and shops. There are no market-price clocks. `src/reactor.py` evaluates the exported trees without sklearn. Grouped CV R² by game:
+
+| decision | R² |
+|---|---|
+| strawberry | 0.88 |
+| tomato | 0.73 |
+| carrot | 0.82 |
+| melon | 1.00 |
+| wheat | 0.78 |
+| cow | 0.94 |
+| sheep | 0.92 |
+| goose | 0.87 |
+| land | 0.99 |
+| hires | 0.98 |
+
+Predicted totals are within 0.5% of the true ones.
+
+**Harness.** `tools/e2e.py` gains:
+- variant specs `sub52:KEY=VAL;KEY=A+B`;
+- `E2E_CRN=1` (sub 58's shop patch; worlds pair 16/16);
+- `E2E_ITEMS=1` (per-item ledger for both seats);
+- `sub58` in the registry.
+
+Summaries come from `tools/e2esum.py` (paired Δ) and `tools/e2eitems.py` (item anatomy). The data is in `validation/e2e/r2.jsonl` and `r3.jsonl` (seeds 9900001+, 8 seeds × 2 seats vs sub 58).
+
+**Timeout bug (every variant).** Hour 0-3 routing ran 2.5-5 s on 13-hand farms. That exhausted the 60 s overage bank, and the agent died on day 21 while still reporting DONE. `SUB52_PACE_OVERAGE=1` (default) gives each solve 0.8 s plus a fair share of `obs.remainingOverageTime` over the remaining hour 0-3 solves.
+
+**Results, paired, CRN vs sub 58 (n=16 unless noted):**
+
+| variant | Δ margin vs sub 52 | notes |
+|---|---|---|
+| `REACTOR=1` (full DSM daily plan) | −$15.5k ± 2.2k | own −$3.0k, sub 58 +$12.4k. Out of distribution: our state lags DSM's, so it keeps planting late strawberries (46 plantings over 19 days, 5.8 units each vs 7.5); yarn worlds −$25k |
+| `REACTOR=2` (shop-specific delta on the sub50 plan, once per shop reveal) | +$4.9k ± 1.1k | delta = prediction with our shops − mean over 24 random shop draws of the same count, same state |
+| + `REACTOR_NEG=1` (negative deltas cancel pending base events) | +$5.7k ± 1.1k | yarn: +sheep, −strawberry, −cow |
+| + `REACTOR_FULL=CARROT` (carrots from the full daily prediction) | +$6.6k ± 1.5k | +$1.0k ± 0.5k over NEG (n=24) |
+| + `REACTOR_FULL=CARROT+GOOSE(+TOMATO)` | −$10k to −$12k vs FULL=CARROT | refuted: sub 58 gains +$5.8k |
+| + `COURIER_CAP=1500` | **+$7.8k ± 1.0k** | +$1.2k ± 1.1k over FULL=CARROT. Day-10 melons rode in pockets overnight because COURIER_FINISH kept a unit harvesting a 6-tile melon row |
+| `SKIP_EXEMPT=SHEEP` | −$0.6k ± 0.5k alone, −$1.5k on NEG | refuted |
+| `DUE_RIPE_TURN` 8 / 10 | +$0.1k / +$0.5k (n=8) | noise |
+
+Refuted reactor designs:
+- daily delta re-prediction: the sheep reaction ran away to +27 sheep;
+- a 3-day window predicted from the reveal-day state: double-counts (36 sheep);
+- the reveal-day prediction alone carries about 70% of DSM's own reaction.
+
+**Where we stand.** The best stack is `SUB52_REACTOR=2 SUB52_REACTOR_NEG=1 SUB52_REACTOR_FULL=CARROT SUB52_COURIER_CAP=1500`: $72.2k vs sub 58's $101.4k, a margin of **−$29.2k ± 1.1k, 0/16 wins**. This is below the kill line (−$10k), so no submission.
+
+**Per-item gap, best stack vs sub 58** (cash per game; items total −$25.6k; hires 305 vs 265):
+
+| item | gap | why |
+|---|---|---|
+| milk | −$5.8k | 168 vs 210 units |
+| fertilizer | −$4.9k | 232 vs 326 units |
+| melon | −$4.6k | same units; sub 58 sells at hours 9-15 of day 10, we sell at 14-19 |
+| wool | −$3.7k | 116 vs 136 units |
+| strawberry | −$3.4k | |
+| wheat | −$2.2k | |
+| egg | −$1.6k | |
+| carrot and tomato | about +$0.7k | |
+
+The rest of the gap is animal volume (milk, fertilizer, wool and eggs are all short in units) plus melon timing. That is the executor's herd timing on the same sub50 plan (§9: herd up to 8 days late), not the plan. The reactor has done its job: shop reactions are worth +$6.6k. The executor is still about −$29k.
+
+### 10.1 Oracles: what is worth optimizing (2026-09-26)
+
+**Tool.** `tools/oracle.py` holds engine patches that remove one constraint for our seat only. `e2e.py` installs them per game from the spec key `ORACLE=a+b`. The same agent plays the same CRN world, so the paired Δ margin is the most that fixing that part can buy.
+
+**Harness fixes found along the way:**
+- Routing is now deterministic. With `PACE_OVERAGE`, the time budget is spent as evaluations (`SUB52_EVAL_RATE` 60k per budget-second; the wall clock is only a 2.5× safety cap). Before, the same spec gave ±$1k in the same world.
+- `e2esum` and `e2eitems` drop dead or errored rows and keep the latest row per game.
+- Never edit src/ while runs are in flight. Workers reload farm.py per job, and a farm/routing version mismatch killed 14 games (errors=719).
+
+**Base:** best stack (`REACTOR=2;REACTOR_NEG=1;REACTOR_FULL=CARROT;COURIER_CAP=1500`), vs sub 58, 16 paired games, margin −$27.7k.
+
+| oracle | Δ margin | own | sub 58 |
+|---|---|---|---|
+| **deliver** (harvested goods except wheat go straight to the shed) | **+$12.7k ± 0.4k** | +$5.6k | −$7.1k |
+| deliver@3 / @6 / @12 (goods arrive 3 / 6 / 12 turns after harvest) | +$10.1k / +$7.3k / +$2.8k | | |
+| deliver strawberry only | +$6.5k | | |
+| deliver milk, wool, egg only | +$4.5k | | |
+| deliver melon only | +$3.9k | | |
+| deliver carrot, tomato only | +$1.6k | | |
+| hire (hires free) | +$7.3k | +$6.7k | |
+| water (auto-water) | +$1.6k | | |
+| loan ($3k on days 1-29) | +$0.8k | | |
+| care (auto-care) | −$0.6k | | |
+| autofeed (feed wheat charged as a deferred debt) | −$4.2k | | |
+| autofert | −$0.1k | | |
+| all (autofeed, care, water, autofert, deliver, hire) | +$23.8k | +$7.9k | −$15.9k |
+
+Two oracle bugs, both fixed:
+- `feed` and `fert` charged cash at once, which starved day-0 cash. Use `autofeed` / `autofert` instead.
+- **Foresight** (the reactor sees the next 1 or 2 shops early): +$0.5k / +$1.0k ± 1k. Plan timing is not the lever.
+
+**Reading.**
+- Delivery latency is the lever: about $1k per turn of latency, mostly strawberries and animal products, and half of it comes out of sub 58's pocket.
+- Sub 58 is not fast either (`tools/latency.py`, pocket turns per unit; the one number is for both seats):
+
+| item | us | sub 58 |
+|---|---|---|
+| strawberry | 7.6 | 10.1 |
+| milk | 9.6 | 9.3 |
+| egg | 10.2 | 9.0 |
+| melon | 10.9 | 4.9 |
+| wool | 13.3 | 6.3 |
+| carrot | 10.0 | 8.2 |
+
+  Delivery in about 3 turns would win the race.
+- Care, feed, fertilizer and cash are not levers. The hire bill ($7.3k) is, but capping units does not recover it.
+
+**Executor levers tried against the oracle (Δ margin vs base, n=16):**
+
+| lever | Δ margin |
+|---|---|
+| COURIER 400 | −$1.7k |
+| COURIER 250 | −$3.2k |
+| COURIER_FINISH=0 | −$2.2k |
+| PASS_DROP 2+300 (detour via the shed when it costs ≤ 2 turns) | −$0.1k |
+| PASS_DROP 2+150 | −$0.5k |
+| PASS_DROP 4+300 | −$0.4k |
+| FEED_SKIP 0 | −$4.8k |
+| FEED_SKIP 1 | +$0.3k |
+| MAX_UNITS 13 | +$0.2k |
+| HOLD (cargo hold time in the route cost) | harvests later: −$13k on 1 game |
+
+Simple rules don't buy delivery. Couriers cost labor, and routes aren't shaped to pass the shed.
+
+**Layout: where the top farms put things** (`tools/dsm_layout.py`, DSM's end-of-day grids from 915 games; `tools/latency.py` also prints our and sub 58's layout). DSM's map is stable.
+
+Mean shed distance by tile use:
+
+| use | DSM | ours | sub 58 |
+|---|---|---|---|
+| cows | 1.6 | 1.3 | 1.3 |
+| sheep | 1.7 | 1.3 | 2.0 |
+| geese | 2.0 | 1.5 | 3.0 |
+| melon (days 0-10) | 3.5 | **5.7** | 3.9 |
+| wheat | 4 | 3-4.6 | 5.5 |
+| strawberry | 5 | 4.8 | 3.9 |
+| tomato | 5 | — | — |
+
+- Where DSM puts them: animals in a ring around the shed; wheat in the middle ring; strawberries on the outer rows (NW/NE rows 0-2, SW rows 8-9); tomatoes in the far corners.
+- cha22 hard-codes the same animal ring (sheep lane at (5,5)-(7,6)).
+- Our layout already matches, except melons: crop events sort by −shed distance, and our melon pocket time is 10.9 turns vs sub 58's 4.9.
+
+Delivery levers (Δ margin vs base, n=16, none adopted):
+
+| lever | Δ margin |
+|---|---|
+| `PREMIUM_NEAR=MELON` (target shed distance `NEAR_DIST` 3) | −$0.7k ± 0.7k |
+| `PREMIUM_NEAR=STRAWBERRY+TOMATO` (nearest tiles) | −$3.3k (sub 58 +$2.5k) |
+| + MELON | −$9.7k |
+| `DROP_EVAL=1` (router models the courier trips) | −$3.0k ± 1.7k |
+| + `HOLD_ABS` 0.0005 (absolute delivery-time cost) | −$2.4k |
+| + `HOLD_ABS` 0.002 | +$0.8k ± 0.7k |
+| + `HOLD_ABS` 0.005 | +$0.3k ± 1.0k |
+| + `HOLD_ABS` 0.002 + `PREMIUM_NEAR=MELON` | −$3.4k |
+
+**Conclusion.** The delivery value (about $1k per turn of latency; +$10k at 3 turns) is not reachable by layout, courier thresholds, pass-by drops or route-cost tweaks. DSM keeps strawberries far and still delivers fast, so it is crew organization. DSM units stay in one quadrant (83% of ops), sweep neighbouring tiles and run about 12 units. The next build is a zone-crew executor. Each crew owns a quadrant's premium tiles, runs sweep order, and makes timed shed runs after the town drains (hour ≡ 1 mod 4). It should be scored against the deliver@3 oracle.

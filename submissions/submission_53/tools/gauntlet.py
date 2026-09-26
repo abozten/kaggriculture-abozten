@@ -57,6 +57,12 @@ if os.path.isdir(_B58):
     for _n in os.listdir(_B58):
         if os.path.exists(os.path.join(_B58, _n, "main.py")):
             AGENTS[_n] = "submissions/submission_58/build/%s/main.py" % _n
+# sub 59 candidates: submission_59/build/<name>/main.py is registered as <name>
+_B59 = os.path.join(ROOT, "submissions", "submission_59", "build")
+if os.path.isdir(_B59):
+    for _n in os.listdir(_B59):
+        if os.path.exists(os.path.join(_B59, _n, "main.py")):
+            AGENTS[_n] = "submissions/submission_59/build/%s/main.py" % _n
 _CACHE = {}
 
 
