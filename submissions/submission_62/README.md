@@ -1,6 +1,6 @@
 # Sub 62: clone-loss anatomy of sub 58, wool delivery fix, tomato-tape switch
 
-Status: **candidate built, not uploaded.** `dist/main.py` (sha256 `8578cedad51ce44c…`, plus `dist/submission.tar.gz`) is sub 58 with one line changed: the V233 sheep crew collects fertilizer only while it is not carrying wool (variant dc). The tomato switch was built and refuted. Question: sub 58 loses 38 of 120 official games against clones of our tape. What decides those games, and is any of it a market-layer lever?
+Status: **submitted** 2026-09-26 as Kaggle refs `56587176` (19:22 UTC) and `56587416` (19:35 UTC, an accidental duplicate of the same tarball). `dist/main.py` (sha256 `8578cedad51ce44c…`, plus `dist/submission.tar.gz`) is sub 58 with one line changed: the V233 sheep crew collects fertilizer only while it is not carrying wool (variant dc). The tomato switch was built and refuted. Question: sub 58 loses 38 of 120 official games against clones of our tape. What decides those games, and is any of it a market-layer lever?
 
 Data: all 137 official sub 58 episodes (`submission_58/runs/official_replays` + `submission_60/runs/official58`), plus episode 113769898 (RS Turley, `runs/eps`). "Clone" means the farm tile distance stays ≤1 through day 5 (sub 60's gate).
 
@@ -98,6 +98,22 @@ Pinned replays of all 137 official games (`tools/pinned_sweep.py`, `runs/pin2.js
 | tf | pinned, 137 official games | −$28 ± 60 (Vaibhav +3.9k, Mehrdad +1.9k, KA +1.5k; ra5anchor −5.2k, qianqiu −3.6k, Knight −2.3k) | +1/−1 |
 
 The 13 day-11 strawberry tiles are worth more than tomatoes. They produce through day 27 at strawberry prices, and day-11 tomatoes sell into the same book V219's late crop needs. Joining a rival's tomatoes gives up our strawberry edge instead of neutralising theirs.
+
+## Part 4: rival-class gate (refuted)
+
+The question was whether an opponent-type classifier could turn a lever on only where it pays. Clone vs non-clone needs no model: sub 60's tile-distance rule separates them exactly. So the test is whether any built lever changes sign by class.
+
+- **hf vs dc by lineage** (wool1/wool2 benches, yarn worlds): hf − dc is +$446 ± 178 against cha22/evgen, which play identically here, with the same flips (+4/−0 each). Against the other eight lineages it is −$57 to −$443. A perfect gate is worth about $446 × 20% cha22-type rivals × 21% annex games ≈ $20 a game, with no flips.
+- **Clone vs non-clone** (pin2, 137 official games):
+
+| class | dc | hf | hf+tf | tf |
+|---|---|---|---|---|
+| clone (n=120) | +$370 ± 125, +7/−0 | +$389 ± 177, +5/−0 | +$401 ± 184, +6/−1 | +$11 ± 53 |
+| non-clone (n=17) | −$55 ± 38 | −$159 ± 123 | −$467 ± 323 | −$308 ± 308 |
+
+  Turning dc off against non-clones would be worth about $7 a game.
+
+A gate needs a new lever that is positive against the DSM family. The only DSM rivals available are open-loop tapes, which cannot react to our prices, so a market lever against them can't be validated honestly before the deadline.
 
 ## Earlier next-step note (superseded by Part 2)
 
