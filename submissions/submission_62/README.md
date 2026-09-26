@@ -1,6 +1,6 @@
-# Sub 62 study: clone-loss anatomy of sub 58
+# Sub 62: clone-loss anatomy of sub 58, wool delivery fix, tomato-tape switch
 
-Status: **research only, nothing built.** Question: sub 58 loses 38 of 120 official games against clones of our tape. What decides those games, and is any of it a market-layer lever?
+Status: **candidate built, not uploaded.** `dist/main.py` (sha256 `8578cedad51ce44c…`, plus `dist/submission.tar.gz`) is sub 58 with one line changed: the V233 sheep crew collects fertilizer only while it is not carrying wool (variant dc). The tomato switch was built and refuted. Question: sub 58 loses 38 of 120 official games against clones of our tape. What decides those games, and is any of it a market-layer lever?
 
 Data: all 137 official sub 58 episodes (`submission_58/runs/official_replays` + `submission_60/runs/official58`), plus episode 113769898 (RS Turley, `runs/eps`). "Clone" means the farm tile distance stays ≤1 through day 5 (sub 60's gate).
 
@@ -48,7 +48,58 @@ This is a non-clone game: the farm tile distance is 11 on day 0.
 - **Carrot −$3.7k is volume, not waiting.** Our average carrot price was higher ($47.5 vs $44.7). They planted about 41 carrot tiles in a steady flow over days 13–21 for PET_CAFE/FARMERS demand. We plant 28 only on days 25–27, after the strawberries end, and some are pulled at age 2 when the season ends (2.9 units per tile vs their 3.6).
 - Across all 18 non-clone games, the rival sells strawberries first in 93 of 130 same-day races. Most of that comes from their earlier and larger strawberry production, not timing alone.
 
-## Next step
+## Part 2: the wool delivery fix (built)
+
+**Cause.** Our evening wool lots come from V233, the six-sheep annex crew (`submission_58/dist/main.py:2041`).
+- The crew carries harvested wool in its hands all day. It delivers, and V233 sells, only after every task on its row is done, including COLLECT_FERTILIZER.
+- cha22, evgen and master_v3 run the same worker with exactly one line removed (the COLLECT). Their crew therefore places wool at h17 while ours places it at h20.
+- Found with `tools/trace_layers.py`, which wraps every `*_PARENT` layer in a pinned replay (exact; copy attributes onto the wrappers or telemetry-reading layers change behaviour).
+- Uncollected fertilizer is lost: `fertilizer_available` is a boolean, set again each night.
+- The annex fires in 29 of 137 official games (15-14). In at least 6 of the 14 losses the wool deficit alone exceeds the whole loss.
+
+**Variants** (`tools/build.py`):
+- nc drops the COLLECT line (cha22's worker).
+- dc collects fertilizer only while not carrying wool.
+- hf is dc plus harvesting every sheep first on a wool day, delivering, and then feeding and caring. In the Madiyar world it sells at h11–12, against cha22's h17.
+
+**Live paired bench** (`tools/bench.py`, CRN shops and weeds, both seats; seeds with a YARN_STORE among the first four shops; `runs/wool1.jsonl`, 240 worlds vs cha22, evgen, herd_safe, pop_robust, v57):
+
+| Variant | Margin vs sub 58 | Wins (base 221) | Flips |
+|---|---|---|---|
+| nc | +$487 ± 76 | 237 | +16/−0 |
+| dc | +$607 ± 93 | 237 | +16/−0 |
+| **hf** | **+$715 ± 132** (cha22/evgen +$1,077, collecting lineages +$440–510) | 237 | +16/−0 |
+
+Second live bench on fresh yarn seeds, against opponents not used above (`runs/wool2.jsonl`, 240 worlds vs hybrid59, pipe16, v54, sub50, shepherds):
+
+| Variant | Margin vs sub 58 | Wins (base 211) | Flips |
+|---|---|---|---|
+| **dc** | **+$996 ± 134** (+$879–1,061 per opponent) | 223 | +12/−0 |
+| hf | +$640 ± 118 | 209 | +12/−14 |
+
+hf's harvest-first ordering loses 14 close games against the collecting lineages. **dc is the pick**: across both benches it gains 28 wins and loses 0.
+
+Pinned replays of all 137 official games (`tools/pinned_sweep.py`, `runs/pin2.jsonl`; base exact 137/137): **dc +$317 ± 110/game, 16 changed, flips +7/−0** (Thai, Madiyar, trantrikien239, LR.AIML, Satoshi Nguyen, NayuNayu, Batuhan Ustun; the worst change is −$486 in a game we won by $136k). hf is +$321 ± 156 with flips +5/−0. The official env.run smoke test finishes DONE for both seats (hf vs cha22 as seat 0; dist vs pop_robust as seat 1).
+
+## Part 3: "switch too" (refuted)
+
+**Route follow.** Mirroring a sub-54-table clone onto its tape is exactly what `submission_58` e2 measured: ridge4 beats the mirror by +$68 ± 28, with 451 vs 447 wins on 512 fresh games. Several of the official d10–17 losses cannot be followed at all: Vaibhav, Hikaru and chocolat run our own tape, and Planned Economy runs a private one (`tools/tape_id.py`).
+
+**Tomato tape.** All three day-11 tomato rivals (Vaibhav, Mehrdad, Knight) run our own tape with the day-11 SW block of 13 strawberries planted as tomatoes. All 41 of our tapes have that block.
+- `ts` builds route r+1000 for every route (seeds and plantings swapped) and switches at step 264. V219's day-18 gate is told to ignore the day-11 tomatoes, which die on day 23, before its day 26–29 harvest. Without that, V219 never fires, costing up to −$40k in a game.
+- `tf` switches only after seeing the rival plant day-11 tomatoes, which is visible by about h3–4.
+- `tj` (V219 gate plus the damage to the rival's tomatoes) never fires: at day 18 our 80 units project $3.6–6.9k against a $9k bar, and the damage term is only $36–351.
+
+| Variant | Test | Margin | Flips |
+|---|---|---|---|
+| ts (swap when ≥1 tomato shop) | live vs clones | −$5,829 ± 750 | +0/−58 |
+| ts2 (≥2 tomato shops) | live vs clones | −$4,449 ± 732 | +0/−32 |
+| tf (follow the rival) | live vs an always-swapping clone (ts as rival) | −$3,340 in the 28 worlds where it fired | +3/−8 |
+| tf | pinned, 137 official games | −$28 ± 60 (Vaibhav +3.9k, Mehrdad +1.9k, KA +1.5k; ra5anchor −5.2k, qianqiu −3.6k, Knight −2.3k) | +1/−1 |
+
+The 13 day-11 strawberry tiles are worth more than tomatoes. They produce through day 27 at strawberry prices, and day-11 tomatoes sell into the same book V219's late crop needs. Joining a rival's tomatoes gives up our strawberry edge instead of neutralising theirs.
+
+## Earlier next-step note (superseded by Part 2)
 
 A reactive **wool lead**:
 - From public inventory flow (the v9 RACE identity), learn the hour at which the rival's evening wool wave starts on shearing days.
