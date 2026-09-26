@@ -1,6 +1,6 @@
 # Sub 63: end-game options (days 18-29) and a day-18 chooser
 
-Status: **candidate built, not uploaded.** `dist/main.py` (sha256 `d50fe40abd985dea…`, plus `dist/submission.tar.gz`) is sub 62 plus the `fr4` layer: from step 432, sell all remaining milk each turn, but only if sub 62's px layer has counted at least 4 rival front-runs (`_PX_REPORT['fr_n']`) by step 432. The decision is made once, before the parent acts at step 432. The official `env.run` smoke test against cha22 finishes DONE for both seats.
+Status: **submitted** 2026-09-26 21:32 UTC as Kaggle ref `56589341`. `dist/main.py` (sha256 `d50fe40abd985dea…`, plus `dist/submission.tar.gz`) is sub 62 plus the `fr4` layer: from step 432, sell all remaining milk each turn, but only if sub 62's px layer has counted at least 4 rival front-runs (`_PX_REPORT['fr_n']`) by step 432. The decision is made once, before the parent acts at step 432. The official `env.run` smoke test against cha22 finishes DONE for both seats.
 
 ## Question
 
