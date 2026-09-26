@@ -28,9 +28,10 @@ def near_shed(p):
 
 
 class Stop:
-    __slots__ = ("pos", "service", "need", "value", "key", "gain", "due", "cargo")
+    __slots__ = ("pos", "service", "need", "value", "key", "gain", "due", "cargo", "w")
 
-    def __init__(self, pos, service, need=None, value=1.0, key=None, gain=None, due=None, cargo=0.0):
+    def __init__(self, pos, service, need=None, value=1.0, key=None, gain=None, due=None, cargo=0.0, w=1.0):
+        self.w = w                      # lateness weight (a melon-race stop costs more per late turn)
         self.cargo = cargo              # $ of premium goods the stop puts in the unit's pockets (HOLD)
         self.due = due                  # soft deadline (turn); lateness costs LATE per turn
         self.pos = pos
@@ -98,7 +99,7 @@ def route_eval(v, stops, route):
             t += dist(pos, st.pos) + st.service
             pos = st.pos
             if st.due is not None and t > st.due:
-                late += t - st.due
+                late += (t - st.due) * st.w
             if st.cargo:
                 cargo += st.cargo
             if cargo >= DROP_V and not (k + 1 < n and stops[route[k + 1]].cargo and cargo < DROP_CAP):
@@ -116,7 +117,7 @@ def route_eval(v, stops, route):
         t += dist(pos, st.pos) + st.service
         pos = st.pos
         if st.due is not None and t > st.due:
-            late += t - st.due
+            late += (t - st.due) * st.w
     return t, late
 
 

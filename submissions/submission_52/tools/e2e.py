@@ -43,7 +43,8 @@ def load(name):
 def job(arg):
     seed, a, b, seat = arg
     os.chdir(ROOT)
-    for p in ('submissions/submission_52/src', 'submissions/submission_52/tools', 'scratch/sub52'):
+    # E2E_SRC: a snapshot of src/ (so src/ can be edited while a run is in flight)
+    for p in (os.environ.get('E2E_SRC', 'submissions/submission_52/src'), 'submissions/submission_52/tools', 'scratch/sub52'):
         if p not in sys.path:
             sys.path.insert(0, p)
     t0 = time.time()
@@ -83,6 +84,17 @@ def job(arg):
             err = len(F.log.get('errors', [])) if F else -1
         r = dict(seed=seed, a=a, b=b, seat=seat, m=me, opp=op, margin=me - op, status=st, errors=err,
                  shops=list(env.steps[-1][0].observation.town['unlocked_shops']), secs=round(time.time() - t0))
+        # death check: a seat whose overage bank ran out stops acting but keeps status DONE
+        r['ovt'] = [round(float(env.steps[-1][i].observation.get('remainingOverageTime', -1)), 1) for i in (0, 1)]
+        r['alive'] = []
+        for i in (seat, 1 - seat):
+            last = 0
+            for t in range(len(env.steps) - 1, 0, -1):
+                ac = env.steps[t][i].action or {}
+                if ac.get('market') or (ac.get('farmer') and ac['farmer'][0] != 'PASS'):
+                    last = t
+                    break
+            r['alive'].append(last)
         if os.environ.get('E2E_ITEMS', '0') == '1':   # per-item [gathered, sold, cash] for both seats
             from refplan import items
             steps = env.toJSON()['steps']

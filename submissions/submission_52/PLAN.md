@@ -565,3 +565,55 @@ Delivery levers (Δ margin vs base, n=16, none adopted):
 | + `HOLD_ABS` 0.002 + `PREMIUM_NEAR=MELON` | −$3.4k |
 
 **Conclusion.** The delivery value (about $1k per turn of latency; +$10k at 3 turns) is not reachable by layout, courier thresholds, pass-by drops or route-cost tweaks. DSM keeps strawberries far and still delivers fast, so it is crew organization. DSM units stay in one quadrant (83% of ops), sweep neighbouring tiles and run about 12 units. The next build is a zone-crew executor. Each crew owns a quadrant's premium tiles, runs sweep order, and makes timed shed runs after the town drains (hour ≡ 1 mod 4). It should be scored against the deliver@3 oracle.
+
+### 10.2 Delivery timing, load deaths, and the executor ceiling (2026-09-26)
+
+**Where the delivery value is (`tools/timing.py`, seed 9900001, best stack vs sub 58).** Our premium goods reach the shed at the end-of-day drop and sell into the hour-0 glut:
+
+| item | harvest hour, us / sub 58 | shed-arrival hour, us / sub 58 | sale price, us / sub 58 |
+|---|---|---|---|
+| strawberry | 15.3 / 9.9 | 23.9 / 20.5 (227 of 235 ours overnight) | $55 / $72 |
+| melon | 10.9 / 8.5 | 21.1 / 13.6 | $188 / $233 |
+| milk | 7.6 / 7.8 | 20.7 / 17.4 | $89 / $101 |
+| wool | 8.9 / 7.0 | 21.4 / 14.4 | $39 / $72 |
+
+- `HOLD` only charged pocket time after the harvest, so it rewarded harvesting late.
+- Melon is a pure race: each melon sold moves the price about $0.9. The first seller on day 10 gets about $270 and the last about $100.
+
+**Labor (`tools/labor.py`).**
+- Ops per unit-turn are the same: 0.49 for us, 0.51 for sub 58.
+- We make 573 more moves, 148 more waters and 98 more fertilizes, but 143 fewer feed and care ops (`FEED_SKIP`).
+- Our hire bill is $6.9k vs $3.9k.
+- The herd is the same (9 cows vs 8, 6 sheep, 3 geese) and strawberries are 33 tiles each, but we sell 164 milk to their 210.
+
+**Load deaths.** Batches d1/d2 ran 11 workers plus diagnostics.
+- Under that load the agent's 60 s overage bank ran out, and it stopped acting (status stays DONE). Example: the base on seed 10214188 died on day 27 at $69k; unloaded it finishes at $83k.
+- Unloaded, a game uses about 13 s of overage and ends with 47 s left. At 8 workers it ends with 12-19 s.
+- Fixes:
+  - `SAFE_OVT` (default 30 s): below it, the router's wall-clock cap equals its budget.
+  - e2e rows record `ovt` and `alive`; e2esum and e2eitems exclude dead games.
+  - Snapshot runs with `E2E_SRC`, so src/ can be edited during a run.
+- d1/d2 deltas (±$20-55k per game) are void. d3 reran them at 8 workers: no deaths, SE ±$0.6-1k.
+
+**Levers (d3, 16 paired CRN games vs sub 58; base −$27.8k ± 0.8k, 0/16):**
+
+| variant | Δ margin |
+|---|---|
+| `DUE_RIPE_TURN=4 RUSH_W=10 MELON_COURIER=1 PREMIUM_NEAR=MELON` (melon race) | +$0.4k ± 0.9k |
+| `DUE_PREM=8` (premium harvest deadline) | −$2.1k ± 0.8k |
+| `COURIER_DONE=200` (deliver after the last premium harvest) | −$2.6k ± 0.9k |
+| `WATER_ALL=0` | −$4.8k ± 0.6k (sub 58 +$4.1k) |
+| `WATER_ALL=0 FEED_SKIP=1` | −$4.0k ± 0.8k |
+| `FEED_SKIP=0 MAX_UNITS=16` | −$5.9k ± 0.7k |
+
+Every lever that buys earlier delivery or more animal output spends labor that costs more than it earns.
+
+**Executor ceiling (d4, combined engine oracles on our seat):**
+
+| | margin vs sub 58 | wins |
+|---|---|---|
+| base | −$27.8k | 0/16 |
+| instant delivery + free hires | −$7.1k ± 0.8k | 0/16 |
+| + free feed, care and water | −$4.0k ± 0.8k | 2/16 |
+
+**Conclusion.** A perfect executor on this plan still loses to sub 58, so a zone-crew rewrite cannot close the gap alone. The realistic share of the +$24k ceiling is much less than all of it. To beat sub 58, farm.py needs a plan better than DSM's tapes and a near-perfect executor. Stop investing in farm.py as the vehicle to beat sub 58.

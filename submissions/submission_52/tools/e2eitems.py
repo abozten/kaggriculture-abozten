@@ -13,7 +13,7 @@ args = [a for a in args if a not in (base, rival)]
 paths, var = args[:-1], args[-1]
 rows = [json.loads(l) for path in paths for l in open(path, encoding='utf-8')]
 rows = [r for r in rows if 'items' in r and (rival is None or r['b'] == rival) and not r.get('errors')
-        and not (r['m'] == 3000 and r.get('secs', 99) < 40)]
+        and not (r['m'] == 3000 and r.get('secs', 99) < 40) and not ('alive' in r and min(r['alive']) < 700)]
 rows = list({(r['a'], r['b'], r['seed'], r['seat']): r for r in rows}.values())
 idx = {(r['a'], r['b'], r['seed'], r['seat']): r for r in rows}
 ITEMS = ('WHEAT', 'CARROT', 'TOMATO', 'STRAWBERRY', 'MELON', 'EGG', 'MILK', 'WOOL', 'FERTILIZER')

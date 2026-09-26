@@ -1,6 +1,6 @@
 # Submission 58: route choice by world (ridge route table)
 
-Status: **built and validated, not submitted.** Sub 54 (nr4) is still the live submission.
+Status: **submitted** as Kaggle submission `56560762` on 2026-09-25; public score `2572.7` when checked on 2026-09-26. See [the official loss audit](AUDIT_2026-09-26.md) for the 130 pulled episodes (including one validation episode) and an isolated experimental repair.
 
 `dist/main.py` (sha256 `9344a678f06e0270…`) is sub 54's `dist/main.py` with two changes:
 1. **Route table.** At step 144 (day 6), 29 of the 64 first-two-shop pairs switch to a different route tape (`runs/ridge4.json`). The other 35 pairs, including every yarn pair, keep sub 54's choice.

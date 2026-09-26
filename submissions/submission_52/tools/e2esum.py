@@ -10,9 +10,12 @@ base = sys.argv[sys.argv.index('--base') + 1] if '--base' in sys.argv else 'sub5
 args = [a for a in args if a != base]
 rows = [json.loads(l) for p in args for l in open(p, encoding='utf-8')]
 bad = [r for r in rows if 'error' in r or r.get('errors')]
-rows = [r for r in rows if 'm' in r and not r.get('errors') and not (r['m'] == 3000 and r.get('secs', 99) < 40)]
+dead = [r for r in rows if 'alive' in r and min(r['alive']) < 700]   # a seat stopped acting (overage bank ran out)
+rows = [r for r in rows if 'm' in r and not r.get('errors') and not (r['m'] == 3000 and r.get('secs', 99) < 40)
+        and not ('alive' in r and min(r['alive']) < 700)]
 rows = list({(r['a'], r['b'], r['seed'], r['seat']): r for r in rows}.values())   # latest row per game (reruns)
-print(f'{len(rows)} games, {len(bad)} with errors')
+print(f'{len(rows)} games, {len(bad)} with errors, {len(dead)} dead (excluded):',
+      sorted({(r['a'][-30:], r['seed'], r['seat'], r['alive'][0] // 24, r['alive'][1] // 24) for r in dead}))
 g = defaultdict(list)
 for r in rows:
     g[(r['a'], r['b'])].append(r)
