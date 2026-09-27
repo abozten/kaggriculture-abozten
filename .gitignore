@@ -38,3 +38,5 @@ submissions/submission_53/runs/sub50_episodes.csv
 submissions/submission_59/build/*
 submissions/submission_64/*/*
 submissions/submission_62/build/*/*
+*.zip
+submissions/submission_66/build/*

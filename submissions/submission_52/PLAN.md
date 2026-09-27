@@ -654,3 +654,134 @@ Reading:
 - No variant reached a positive margin even with perfect execution.
 - About 150 ladder teams do beat sub 58. The difference points to tempo (earlier herd and land, financed by early cash) rather than quantities.
 - Not pursued further (user).
+
+### 11.1 Tempo round: real executor vs oracle (2026-09-27)
+
+Setup:
+- `SUB52_THETA` has a new key, `ashift`, which moves only the base animal events after day 0, never earlier than day 1.
+- Best stack vs sub 58, CRN, fresh seeds 9950001+ (8 × 2 seats), every variant both without and with `ORACLE=deliver+hire+autofeed+care+water`.
+- Data: `validation/e2e/p2.jsonl`; 288 games, 0 errors, 0 dead.
+
+| variant | real Δ margin | real margin | oracle Δ margin | oracle margin (wins) |
+|---|---|---|---|---|
+| base | | −28.2k (0/16) | | −1.2k (6/16) |
+| reactor gains ×2 | +4.1k ± 2.2k (own +0.9k) | −24.1k | +2.7k ± 1.6k | +1.4k (8/16) |
+| reactor gains ×1.5 | +1.9k ± 1.4k | −26.3k | +2.6k ± 1.4k | +1.3k (6/16) |
+| `ashift:-1` | +0.6k ± 0.9k | −27.6k | +1.8k ± 0.6k | +0.6k (8/16) |
+| `ashift:-2` | +0.8k ± 0.7k | −27.4k | +1.1k ± 0.8k | −0.1k (7/16) |
+| `ashift:-3` | −1.7k ± 0.5k | −29.9k | −1.4k ± 0.7k | −2.6k (4/16) |
+| `land:5/8` | −1.4k ± 0.6k | −29.6k | +2.1k ± 0.5k | +0.9k (8/16) |
+| `land:4/7` | −2.7k ± 0.9k | −30.9k | +0.8k ± 0.5k | −0.5k (8/16) |
+| `land:5/7/9` | −24.2k ± 1.6k | −52.4k | +0.9k ± 0.7k | −0.3k (8/16) |
+
+Reading:
+- **With the real executor, nothing wins: 0/16 everywhere.** The best is reactor gains ×2 at −$24k. Most of its gain comes out of sub 58's pocket; our own money moves only +$0.9k.
+- **Earlier land helps only with the oracle.**
+  - With the real executor, earlier land loses.
+  - A third quadrant on day 9 costs −$24k for real, but is neutral with the oracle.
+  - The oracle's cash parts (free hires, feed as a deferred debt) are what make faster tempo affordable. Cash flow in the opening is binding, not the plan.
+- **With the oracle, the best tempo variants are only coin flips:** +$0.6k to +$1.4k, about 8/16 wins. Tempo is worth about $2-3k, so the plan headroom stays small even with perfect execution.
+
+## 12. Copying the top teams' opening cash engine (2026-09-27)
+
+**Opening anatomy** (`tools/dumpgames.py` saves e2e games as replays, then `tools/opening.py`; 8 games per side, seeds 9950001+, vs sub 58, compared with 12 DSM replays):
+
+| | us (sub50 plan) | DSM |
+|---|---|---|
+| day-0 herd | 2 cows, 2 sheep | 2 cows, 3 sheep |
+| day-6 wool | 11 units, $2.2k | 18 units, $3.8k |
+| day-6 buys | NE, 1 cow, 1 goose | NE, 3 cows, 2 sheep, 2 geese |
+| day-9 wool | 0 | 12 units, $2.2k |
+| SW | day 11 | day 9 |
+| fertilizer sold, days 1-9 | 44 | 48 |
+
+DSM compounds its wool: day-6 wool buys the herd, and day-9 wool buys SW.
+
+**Executor defects found when running DSM's timetable (`DEFAULT_PLAN=dsm`):**
+- **Day 0.** One hand carried every animal and built each pasture in turn, so the third sheep was placed on day 1 and its wool slipped to day 7. Other hands were idle from hour 10.
+  - Fix: `SUB52_DUE_PLACE=8` (`PLACE_W` 3) gives placement stops a VRP deadline. All 5 animals are now placed by hour 8, as DSM does.
+- **Day-9 wool rode in pockets until midnight.** 3 wool (about $530) is below COURIER 800, so it sold at $125 at hour 0 instead of $177 at hour 2 (sub 58 sells first).
+  - Fix: `SUB52_OPEN_COURIER=300` before `OPEN_UNTIL`=12.
+- **FEED_SKIP skips sheep care on off-days**, giving 3 wool a cycle instead of DSM's 4.
+  - Fix: `SUB52_OPEN_SHEEP=1` before day 12.
+
+**Result** (real executor, 16 paired CRN games vs sub 58, `validation/e2e/p3.jsonl`; base margin −$28.2k, own $79.0k, 0/16):
+
+| variant | Δ margin | Δ own |
+|---|---|---|
+| DUE_PLACE=8 | −1.5k ± 1.0k | −0.6k |
+| + OPEN_COURIER=300 | −0.9k ± 0.5k | −0.6k |
+| + OPEN_SHEEP=1 | −0.5k ± 1.0k | −0.4k |
+| + both | −1.9k ± 0.9k | −1.1k |
+| + both + reactor gains ×2 | +3.3k ± 1.8k | +0.6k |
+| DEFAULT_PLAN=dsm | −6.4k ± 2.1k | −5.5k |
+| dsm + DUE_PLACE | −9.8k ± 2.0k | −7.8k |
+| dsm + DUE_PLACE + both | −8.5k ± 1.8k | −6.3k |
+| dsm + all + gains ×2 | −6.3k ± 1.5k | −6.5k |
+
+Reading:
+- The opening fixes work mechanically: the herd arrives on time and day-6 wool reaches $3.5k.
+- They do not pay over the whole game: all are within noise or negative.
+- DSM's timetable on our executor is worse by −$6k to −$10k.
+- Reactor gains ×2 is the only consistent win (third time: +$3-4k).
+- The divergence vs sub 58 opens at days 10-13: at day 13 sub 58 has $21.5k, we have $11.5k.
+  - Melons: sub 58 sells 60 on day 10 for $14.8k; we sell 42 on day 10 and the rest on days 11-12, for $11.4k in total.
+  - Wheat trading: sub 58 buys $27.6k and sells $26.2k on days 0-12.
+- So the opening is not our bottleneck. The gap is days 10-18.
+
+## 13. Midseason: DSM adapts, we don't (2026-09-27)
+
+**The user noted that sub 58 matched DSM through day 13 and still lost.** Ladder episode 113523578 (`submission_58/AUDIT_2026-09-26.md`):
+- sub 58 led by $3.3k at step 312;
+- DSM led by $16.9k at step 456 and won by $27.3k.
+
+In the whole ladder history (6 subs, 824 episodes) it is our only game against a top-10 team.
+
+**Tool.** `tools/midseason.py DIR|FILE TEAM D0 D1 n` reports, per item and day:
+- harvested and sold units (sales from the holdings outflow, cash from `anatomy.market_cash`);
+- the FIFO harvest-to-sale lag;
+- FERTILIZE ops by crop;
+- herd and premium tiles at the end of each day.
+
+**DSM vs sub 58 (that game, days 10-22):**
+- **Strawberries:** 232 vs 161 harvested, $37.1k vs $22.5k. The sale lag is the same (~10 turns). DSM had 29 strawberry tiles at day 10, sub 58 had 20.
+- **Eggs:** 10 geese vs 5, $9.5k vs $3.9k.
+- **Wool:** sub 58 had 6 sheep in a world where wool crashed to $2-15, so 55 wool brought $748.
+- **Fertilizer on strawberries:** similar, 65 vs 49 ops.
+
+**Across 12 DSM replays**, the farm follows the shops. At day 18: 12.9 tomato tiles, 7.7 sheep, 4.9 geese; carrots 13.8 by day 22.
+- Our farm and sub 58's are near-static: about 0 tomato tiles, 6 sheep, 35 strawberries in every world.
+- Against sub 58, our own losses are execution: milk 104 vs 123 harvested (FEED_SKIP), selling after sub 58, and the melon race.
+
+**Reactor strength** (fresh seeds 9970001+, vs sub 58 and cha22, 16 games each; `validation/e2e/p4.jsonl`; base margin −$29.6k / −$28.8k):
+
+| gains (`THETA g_`) | vs cha22 | vs sub 58 |
+|---|---|---|
+| all ×2 | +6.4k ± 1.4k | +5.2k ± 1.4k |
+| all ×3 | +7.3k ± 1.9k | +6.4k ± 1.6k (own −1.1k) |
+| all ×4 | +3.0k ± 2.8k | +4.1k ± 2.4k (own −4.8k) |
+| ×2, GOOSE and TOMATO ×4 | +5.9k | +4.2k |
+| ×2, TOMATO ×6 | **+7.3k ± 1.3k** | **+6.7k ± 1.3k** |
+| ×2 + `REACTOR_FULL=CARROT+TOMATO` | +6.6k | +6.7k |
+
+- Shop reactions are the confirmed lever, and tomatoes (pizza) are the most under-used.
+- Absolute margins are still −$21k to −$23k.
+
+**Stacking round** (fresh seeds 9990001+, vs sub 58 and cha22, 16 games each; `validation/e2e/p5.jsonl`).
+- The base is the new best, B = gains ×2 with TOMATO ×6.
+- B's margin is −$29.4k vs sub 58 and −$28.8k vs cha22.
+
+| variant (vs B) | vs cha22 | vs sub 58 |
+|---|---|---|
+| old best stack (no gains) | −1.8k ± 1.3k | −1.2k ± 1.5k |
+| + REACTOR_FULL=CARROT+TOMATO | +0.4k | −0.5k |
+| FEED_SKIP=0 | −1.8k (own −4.6k) | −1.9k (own −4.7k) |
+| SKIP_EXEMPT=COW | −2.0k | −2.1k |
+| SKIP_EXEMPT=COW+SHEEP | −2.3k | −2.9k |
+| STRAWBERRY gain 3 | −2.1k | −2.3k |
+
+Reading:
+- On these seeds, B beats the old stack by only $1.2-1.8k, against +$6.7-7.3k on p4.
+- Pooled over four seed sets, the reactor gain is worth about +$3-4k. It depends on the world: it only pays when the relevant shops appear. The p4 figure carried winner's-curse inflation.
+- Milk volume is not worth its labor: FEED_SKIP off loses about $4.7k of our own money.
+- Every variant is still at −$29k or worse.

@@ -91,6 +91,11 @@ DUE_PREM = int(os.environ.get("SUB52_DUE_PREM", 0))   # premium harvests (ongoin
 COURIER_DONE = int(os.environ.get("SUB52_COURIER_DONE", 0))   # premium cargo worth this much goes to the shed once the unit's route has no premium harvest left
 RUSH_W = float(os.environ.get("SUB52_RUSH_W", 1.0))   # lateness weight of ripe one-time premium harvests (day-10 melon race: each melon sold moves the price ~$0.9)
 MELON_COURIER = os.environ.get("SUB52_MELON_COURIER", "0") == "1"   # a unit carrying melons delivers them once its route has no melon harvest left
+DUE_PLACE = int(os.environ.get("SUB52_DUE_PLACE", 0))   # housing builds + animal placements get this VRP deadline (day 0: one hand placed all 5 animals in series, the 3rd sheep slipped to day 1; DSM places all by hour 8)
+PLACE_W = float(os.environ.get("SUB52_PLACE_W", 3))
+OPEN_UNTIL = int(os.environ.get("SUB52_OPEN_UNTIL", 12))   # opening cash engine (PLAN.md §12): these apply before this day
+OPEN_COURIER = int(os.environ.get("SUB52_OPEN_COURIER", 0))   # courier threshold in the opening (day-9 wool, $530 a pocket, rode to the hour-0 glut)
+OPEN_SHEEP = os.environ.get("SUB52_OPEN_SHEEP", "0") == "1"   # sheep fed + cared daily in the opening (4 wool a cycle, not 3: the wool funds SW)
 DUE_RIPE_TURN = int(os.environ.get("SUB52_DUE_RIPE_TURN", 14))   # ripe-premium deadline (DSM sells day-10 melons from hour 9)
 CHOOSE_DAYS = tuple(int(d) for d in os.environ.get("SUB52_CHOOSE", "").split(",") if d)   # shop-matched plan switch days (shops appear days 3, 6, 9)
 REACTOR_MODE = int(os.environ.get("SUB52_REACTOR", "0"))   # 1: DSM's daily decisions from state + shops (reactor.py); 2: only their shop-specific part, added to the default plan
@@ -666,7 +671,7 @@ class Farm:
         if FEED_SKIP:
             px = obs["market"]["prices"]
             for a, row in ANIMALS.items():
-                _SKIP[a] = a not in SKIP_EXEMPT and px.get(row[5], 0) * SALE_HAIRCUT < FEED_SKIP * (px.get("WHEAT", 0) + 2 * SKIP_OP_COST)
+                _SKIP[a] = a not in SKIP_EXEMPT and not (OPEN_SHEEP and a == "SHEEP" and day < OPEN_UNTIL) and px.get(row[5], 0) * SALE_HAIRCUT < FEED_SKIP * (px.get("WHEAT", 0) + 2 * SKIP_OP_COST)
         self.smooth(farm, day)
         for p in self.holds:
             t = farm["tiles"][p[1]][p[0]]
@@ -992,6 +997,8 @@ class Farm:
             if isinstance(t, dict) and (t.get("consecutive_unfed", 0) >= 1 and "FEED" in ops
                                         or t.get("consecutive_unwatered", 0) >= 1 and "WATER" in ops):
                 due = DUE_DEADLY
+            elif DUE_PLACE and any(op.startswith("PLACE:") for op in ops):
+                due, w = DUE_PLACE, PLACE_W
             elif "FEED" in ops:
                 due = DUE_FEED
             elif DUE_RIPE and "HARVEST" in ops and isinstance(t, dict) and t.get("kind") == "PLANT"                     and t["crop"] in PREMIUM and not CROPS[t["crop"]][5]:
@@ -1218,7 +1225,8 @@ class Farm:
                         and farm["tiles"][q[1]][q[0]].get("crop") == "MELON" for q in (self.routes.get(u) or [])):
                     self.couriers.add(u)          # melon race: sold before the rival's crew reaches the shed
                     continue
-                if val >= COURIER and hour <= 21 and shed_dist(positions[u]) <= 23 - hour:
+                thr = OPEN_COURIER if OPEN_COURIER and day < OPEN_UNTIL else COURIER
+                if val >= thr and hour <= 21 and shed_dist(positions[u]) <= 23 - hour:
                     if COURIER_FINISH and not (COURIER_CAP and val >= COURIER_CAP) and any(
                             "HARVEST" in jobs.get(q, ()) and isinstance(farm["tiles"][q[1]][q[0]], dict)
                             and (farm["tiles"][q[1]][q[0]].get("crop") in PREMIUM or farm["tiles"][q[1]][q[0]].get("animal"))
