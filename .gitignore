@@ -36,3 +36,5 @@ submissions/submission_*/*.log
 submissions/submission_53/runs/sub50_episodes.csv
 *.parquet
 submissions/submission_59/build/*
+submissions/submission_64/*/*
+submissions/submission_62/build/*/*
