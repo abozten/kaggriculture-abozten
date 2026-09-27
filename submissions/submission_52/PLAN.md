@@ -617,3 +617,40 @@ Every lever that buys earlier delivery or more animal output spends labor that c
 | + free feed, care and water | −$4.0k ± 0.8k | 2/16 |
 
 **Conclusion.** A perfect executor on this plan still loses to sub 58, so a zone-crew rewrite cannot close the gap alone. The realistic share of the +$24k ceiling is much less than all of it. To beat sub 58, farm.py needs a plan better than DSM's tapes and a near-perfect executor. Stop investing in farm.py as the vehicle to beat sub 58.
+
+## 11. Plan search under the perfect-executor oracle (2026-09-27, stopped early)
+
+Question: with execution removed as a constraint, can any plan beat sub 58?
+
+Setup:
+- `SUB52_THETA` in farm.py and reactor.py sets the plan parameters:
+  - `m_<KIND>` scales the base counts;
+  - `add_<KIND>` adds animals or crops on day 0;
+  - `shift` moves base events after day 4;
+  - `land:d1/d2/..` sets the land days;
+  - `carrot` sets the filler's carrot share;
+  - `g_<WHAT>` / `f_<WHAT>` are gains on the reactor's delta and full predictions.
+  - Empty θ = unchanged.
+- The base is the best stack plus `ORACLE=deliver+hire+autofeed+care+water`, vs sub 58, CRN.
+- Data: `validation/e2e/p1.jsonl`.
+- Stopped by the user at 116/320 games, so each row has 6 paired games (3 seeds × 2 seats).
+- Base margin on these seeds: −$2.8k.
+
+| variant | n | Δ margin | Δ own | margin |
+|---|---|---|---|---|
+| `land:5/8` | 6 | +2.0k ± 0.2k | +2.3k | −0.9k |
+| `f_CARROT:1.5` | 6 | +0.3k ± 0.2k | +0.3k | −2.5k |
+| reactor gains ×2 | 6 | +0.3k ± 0.9k | +2.1k | −2.5k |
+| `add_GOOSE:4` | 6 | +0.1k ± 0.4k | +4.8k | −2.7k |
+| `land:6/9/10` | 6 | +0.0k ± 0.5k | −0.9k | −2.8k |
+| `shift:-2` / `shift:2` | 6 | −0.9k / −4.7k | | |
+| reactor off (gains 0) | 6 | −4.0k ± 1.1k | −3.1k | −6.9k |
+| `DEFAULT_PLAN=dsm` | 4 | −3.8k ± 3.6k | −1.8k | −4.9k |
+| scaling cows, sheep, strawberries or melons ×0.5-1.5 | 6 | −2.9k to −17.0k | | |
+
+Reading:
+- Sub 50's quantities are a sharp optimum. Halving a herd raises our own money but hands the market to sub 58: cows ×0.5 gave own +2.2k, margin −17k.
+- Only timing pays: land one day earlier gives +$2k, and the shop reactions are worth about $4k.
+- No variant reached a positive margin even with perfect execution.
+- About 150 ladder teams do beat sub 58. The difference points to tempo (earlier herd and land, financed by early cash) rather than quantities.
+- Not pursued further (user).

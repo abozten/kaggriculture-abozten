@@ -127,6 +127,10 @@ def predict_delta(obs, ahead=0):
 
 
 WINDOW = int(os.environ.get('SUB52_REACTOR_WINDOW', 1))
+# plan search (PLAN.md §11): SUB52_THETA g_<WHAT> scales the shop-specific delta, f_<WHAT> the full prediction
+_TH = dict(kv.split(':', 1) for kv in os.environ.get('SUB52_THETA', '').split(',') if kv)
+GAIN = {k[2:]: float(v) for k, v in _TH.items() if k.startswith('g_')}
+FULL_GAIN = {k[2:]: float(v) for k, v in _TH.items() if k.startswith('f_')}
 
 
 def decide_delta(obs, acc, kinds, neg=False):
@@ -149,7 +153,7 @@ def _delta_day(obs, acc, kinds, neg, ahead, log):
     for t, (typ, what) in EVENTS.items():
         if what not in kinds:
             continue
-        v = acc.get(t, 0.0) + pred.get(t, 0.0)
+        v = acc.get(t, 0.0) + GAIN.get(what, 1.0) * pred.get(t, 0.0)
         if not neg:
             v = max(0.0, v)                                  # negative reactions only cancel pending positives
         n = int(v + 0.5) if v >= 0 else -int(-v + 0.5)
@@ -164,7 +168,7 @@ def decide(obs, acc):
     pred = predict(obs)
     out = []
     for t, (typ, what) in EVENTS.items():
-        v = acc.get(t, 0.0) + pred.get(t, 0.0)
+        v = acc.get(t, 0.0) + FULL_GAIN.get(what, 1.0) * pred.get(t, 0.0)
         n = int(v + 0.5)
         acc[t] = v - n
         if n > 0:

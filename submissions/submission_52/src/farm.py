@@ -165,6 +165,57 @@ if os.environ.get("SUB52_CARROT_FRAC"):   # share of the wheat/carrot filler pla
     PLAN = dict(PLAN, filler=dict(PLAN["filler"], carrot_frac=float(os.environ["SUB52_CARROT_FRAC"])))
 
 
+def apply_theta(plan, theta):
+    """Plan search (PLAN.md §11): m_<KIND> scales base crop/animal counts (rounded with carry, so totals
+    track the scale), add_<KIND> adds n on day 0, shift moves base events after day 4 by whole days,
+    ashift moves base animal events after day 0 (not before day 1),
+    land = comma-free '6/11/0' land days (0 drops one), carrot = filler carrot share. Reactor gains
+    (g_/f_) are read by reactor.py."""
+    events, carry = [], {}
+    shift = int(theta.get("shift", 0))
+    for e in plan["events"]:
+        e = dict(e)
+        if e["type"] == "land":
+            continue
+        what = e.get("kind") or e.get("crop")
+        m = theta.get("m_" + what, 1.0)
+        v = carry.get(what, 0.0) + e["n"] * m
+        e["n"] = int(v + 0.5)
+        carry[what] = v - e["n"]
+        if e["day"] > 4:
+            e["day"] = max(5, e["day"] + shift)
+        if e["type"] == "animal" and e["day"] > 0:          # ashift: herd tempo only
+            e["day"] = max(1, e["day"] + int(theta.get("ashift", 0)))
+        if e["n"] > 0:
+            events.append(e)
+    lands = [e["day"] for e in plan["events"] if e["type"] == "land"]
+    if "land" in theta:
+        lands = [int(d) for d in str(theta["land"]).split("/") if int(d) > 0]
+    events += [dict(day=d, type="land") for d in lands]
+    for k, v in theta.items():
+        if k.startswith("add_") and int(v) > 0:
+            what = k[4:]
+            typ = "crop" if what in ("WHEAT", "CARROT", "TOMATO", "STRAWBERRY", "MELON") else "animal"
+            events.append(dict(day=0, type=typ, n=int(v), **({"kind": what} if typ == "animal" else {"crop": what})))
+    filler = dict(plan["filler"])
+    if "carrot" in theta:
+        filler["carrot_frac"] = float(theta["carrot"])
+    return dict(plan, events=events, filler=filler)
+
+
+def parse_theta(s):
+    out = {}
+    for kv in (x for x in s.split(",") if x):
+        k, v = kv.split(":", 1)
+        out[k] = v if k == "land" else float(v)
+    return out
+
+
+THETA = parse_theta(os.environ.get("SUB52_THETA", ""))   # 'm_COW:1.5,g_SHEEP:2,land:6/9/10' (e2e spec: THETA=a:1+b:2)
+if THETA:
+    PLAN = apply_theta(PLAN, THETA)
+
+
 # --------------------------------------------------------------------------- helpers
 def quadrant(x, y):
     return ("N" if y < 5 else "S") + ("W" if x < 5 else "E")
