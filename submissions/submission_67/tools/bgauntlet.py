@@ -90,9 +90,10 @@ class Batcher:
                     h, pooled, gp = net.trunk(grid, glob)
                     ul = net.units_logits(h, pooled, gp, ut, units).float().cpu().numpy()
                     ml = net.market_logits(h, pooled, gp).float().cpu().numpy()
+                    zm = torch.cat([pooled, h.amax((2, 3)), gp], 1).float().cpu().numpy()   # market-head input (rl residual builds)
                     o = 0
                     for i, s in enumerate(ss):
-                        s['out'] = (ul[o:o + n[i]], ml[i]); o += n[i]
+                        s['out'] = (ul[o:o + n[i]], ml[i], zm[i]); o += n[i]
         except Exception as e:
             for s in batch:
                 s['out'] = e
@@ -104,7 +105,8 @@ class Stub:
         self.b, self.name, self.weights = batcher, name, weights
 
     def forward(self, grid, g, units):
-        return self.b.submit(self.name, self.weights, grid, g, units)
+        ul, ml, self.zm = self.b.submit(self.name, self.weights, grid, g, units)
+        return ul, ml
 
 
 def _play(job, batcher):
