@@ -10,7 +10,8 @@ their own build code (legal mask, thresholds, market, COORD), but their numpy ne
 ~94% of a game (conv3 ~5 ms x 13 per turn).
 
 torch and numpy sum in different orders, so a near-tied argmax or threshold can flip and a mirror game can then
-diverge; --parity reports how many games reproduce the numpy path exactly.
+diverge; --parity reports how many games reproduce the numpy path exactly. BG_NUMPY=1 keeps the numpy nets
+(no batching) for checking the harness itself.
 """
 import json, os, sys, threading, time, traceback, contextlib, io
 for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
@@ -116,7 +117,7 @@ def _play(job, batcher):
             agents = [GF._agent(a), GF._agent(b)]
         for name, f in zip((a, b), agents):
             ns = f.__globals__
-            if name.startswith('s67_') and 'WEIGHTS' in ns and '_NET' in ns:
+            if name.startswith('s67_') and 'WEIGHTS' in ns and '_NET' in ns and not os.environ.get('BG_NUMPY'):
                 ns['_NET'] = Stub(batcher, name, ns['WEIGHTS'])
         m, d10, shops = GF.rollout(agents, seed)
         return dict(a=a, b=b, seed=seed, m=m, status=["DONE", "DONE"], d10=d10, shops=shops,

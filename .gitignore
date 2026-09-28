@@ -40,3 +40,5 @@ submissions/submission_64/*/*
 submissions/submission_62/build/*/*
 *.zip
 submissions/submission_66/build/*
+*out
+*gpu
