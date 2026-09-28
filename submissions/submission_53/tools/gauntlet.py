@@ -63,6 +63,24 @@ if os.path.isdir(_B59):
     for _n in os.listdir(_B59):
         if os.path.exists(os.path.join(_B59, _n, "main.py")):
             AGENTS[_n] = "submissions/submission_59/build/%s/main.py" % _n
+# sub 52 builds (sub 58-lineage stacks): submission_52/build/<name>/main.py is registered as s52_<name>
+_B52 = os.path.join(ROOT, "submissions", "submission_52", "build")
+if os.path.isdir(_B52):
+    for _n in os.listdir(_B52):
+        if os.path.exists(os.path.join(_B52, _n, "main.py")):
+            AGENTS["s52_" + _n] = "submissions/submission_52/build/%s/main.py" % _n
+# sub 67 DSM behavioural-clone builds: submission_67/build/<name>/main.py is registered as s67_<name>
+_B67 = os.path.join(ROOT, "submissions", "submission_67", "build")
+if os.path.isdir(_B67):
+    for _n in os.listdir(_B67):
+        if os.path.exists(os.path.join(_B67, _n, "main.py")):
+            AGENTS["s67_" + _n] = "submissions/submission_67/build/%s/main.py" % _n
+# public notebooks pulled 2026-09-27: other_people/new0927/<dir>/main.py as n27_<first word>
+_N27 = os.path.join(ROOT, "other_people", "new0927")
+if os.path.isdir(_N27):
+    for _n in os.listdir(_N27):
+        if os.path.exists(os.path.join(_N27, _n, "main.py")):
+            AGENTS["n27_" + _n.replace("kaggriculture-", "").split("-")[0]] = "other_people/new0927/%s/main.py" % _n
 _CACHE = {}
 
 

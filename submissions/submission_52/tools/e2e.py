@@ -21,6 +21,33 @@ def load(name):
     G.AGENTS.setdefault('cha22', 'other_people/cha22/main.py')
     G.AGENTS.setdefault('sub53', 'submissions/submission_53/dist/main.py')
     G.AGENTS.setdefault('sub58', 'submissions/submission_58/dist/main.py')
+    if name.startswith('b52/'):                 # a build under submission_52/build/<name>/main.py
+        G.AGENTS.setdefault(name, 'submissions/submission_52/build/%s/main.py' % name[4:])
+        G._CACHE.clear()
+        return G._agent(name), None
+    if name.split(':')[0].startswith('mst'):
+        # 'mst58:CHAIN=2' - sub NN wrapped in the melon strike layer (src/mstrike.py, MSTRIKE_* switches)
+        for kv in (name.split(':', 1)[1].split(';') if ':' in name else []):
+            k, v = kv.split('=', 1)
+            os.environ['MSTRIKE_' + k] = v
+        import mstrike
+        importlib.reload(mstrike)
+        for k in [k for k in os.environ if k.startswith('MSTRIKE_')]:
+            del os.environ[k]
+        G._CACHE.clear()
+        return mstrike.wrap(G._agent('sub' + name.split(':')[0][3:])), None
+    if name.split(':')[0].startswith('hyb'):
+        # 'hyb58:D=12;K=V' - rival-lineage agent (sub58 / sub66 ...) plays days 0..D-1, farm.py (switches K=V) from day D
+        kv = name.split(':', 1)[1].split(';') if ':' in name else []
+        D = int(next(x for x in kv if x.startswith('D='))[2:])
+        rest = ';'.join(x for x in kv if not x.startswith('D='))
+        fa, fmod = load('sub52:' + rest if rest else 'sub52')
+        G._CACHE.clear()
+        base = G._agent('sub' + name.split(':')[0][3:])
+
+        def hyb(obs, config=None):
+            return base(obs, config) if obs['step'] < D * 24 else fa(obs, config)
+        return hyb, fmod
     if name.split(':')[0] == 'sub52':
         # 'sub52:SUB52_X=1;SUB52_Y=2' - a farm.py variant (switches are read at import)
         for k in [k for k in os.environ if k.startswith('SUB52_') and k not in _BASE_ENV]:

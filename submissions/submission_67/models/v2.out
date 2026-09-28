@@ -1,0 +1,20 @@
+loaded 1644 seat-games 1182036 turns 12070243 units 36s
+train turns 1130268 val turns 51768
+ep 0  train lu 1.2028 lm 0.3228  val lu 0.4494 lm 0.1313 uacc 0.8437 macc 0.9647 mnz 0.4138 mturn 0.5122  199s
+ep 1  train lu 0.5096 lm 0.2380  val lu 0.3541 lm 0.1137 uacc 0.8743 macc 0.9700 mnz 0.5432 mturn 0.5712  357s
+ep 2  train lu 0.4574 lm 0.2264  val lu 0.3219 lm 0.1023 uacc 0.8859 macc 0.9716 mnz 0.5639 mturn 0.5878  516s
+ep 3  train lu 0.4333 lm 0.2203  val lu 0.3056 lm 0.0943 uacc 0.8927 macc 0.9737 mnz 0.5860 mturn 0.6162  677s
+ep 4  train lu 0.4169 lm 0.2163  val lu 0.2904 lm 0.0938 uacc 0.8961 macc 0.9748 mnz 0.6153 mturn 0.6292  851s
+ep 5  train lu 0.4033 lm 0.2133  val lu 0.2830 lm 0.0931 uacc 0.9012 macc 0.9750 mnz 0.6221 mturn 0.6318  1029s
+ep 6  train lu 0.3911 lm 0.2108  val lu 0.2712 lm 0.0870 uacc 0.9034 macc 0.9761 mnz 0.6331 mturn 0.6464  1202s
+ep 7  train lu 0.3793 lm 0.2086  val lu 0.2637 lm 0.0886 uacc 0.9063 macc 0.9763 mnz 0.6443 mturn 0.6475  1386s
+ep 8  train lu 0.3675 lm 0.2065  val lu 0.2542 lm 0.0855 uacc 0.9096 macc 0.9772 mnz 0.6579 mturn 0.6602  1542s
+ep 9  train lu 0.3557 lm 0.2045  val lu 0.2476 lm 0.0831 uacc 0.9127 macc 0.9782 mnz 0.6758 mturn 0.6723  1671s
+ep 10  train lu 0.3436 lm 0.2027  val lu 0.2443 lm 0.0811 uacc 0.9142 macc 0.9787 mnz 0.6809 mturn 0.6785  1798s
+ep 11  train lu 0.3320 lm 0.2011  val lu 0.2427 lm 0.0809 uacc 0.9156 macc 0.9791 mnz 0.6814 mturn 0.6812  1925s
+ep 12  train lu 0.3210 lm 0.1997  val lu 0.2402 lm 0.0787 uacc 0.9168 macc 0.9795 mnz 0.6942 mturn 0.6878  2051s
+ep 13  train lu 0.3117 lm 0.1986  val lu 0.2397 lm 0.0784 uacc 0.9174 macc 0.9797 mnz 0.6955 mturn 0.6908  2170s
+ep 14  train lu 0.3049 lm 0.1979  val lu 0.2409 lm 0.0781 uacc 0.9174 macc 0.9798 mnz 0.6953 mturn 0.6930  2287s
+ep 15  train lu 0.3013 lm 0.1975  val lu 0.2413 lm 0.0780 uacc 0.9174 macc 0.9799 mnz 0.6971 mturn 0.6936  2411s
+tau SELL WHEAT=0.357 SELL CARROT=0.345 SELL TOMATO=0.316 SELL STRAWBERRY=0.471 SELL MELON=0.349 SELL EGG=0.301 SELL MILK=0.421 SELL WOOL=0.451 SELL FERTILIZER=0.449 BUY_LAND=0.335 HIRE=0.380 BUY_ANIMAL GOOSE=0.383 BUY_ANIMAL COW=0.315 BUY_ANIMAL SHEEP=0.283 BUY_SEED WHEAT=0.476 BUY_SEED CARROT=0.300 BUY_SEED TOMATO=0.355 BUY_SEED STRAWBERRY=0.369 BUY_SEED MELON=0.153 BUY_PRODUCT WHEAT=0.341 BUY_PRODUCT FERTILIZER=0.088
+done

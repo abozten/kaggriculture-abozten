@@ -785,3 +785,195 @@ Reading:
 - Pooled over four seed sets, the reactor gain is worth about +$3-4k. It depends on the world: it only pays when the relevant shops appear. The p4 figure carried winner's-curse inflation.
 - Milk volume is not worth its labor: FEED_SKIP off loses about $4.7k of our own money.
 - Every variant is still at −$29k or worse.
+
+## 14. Crew anatomy: DSM does not deliver fast; the gap to sub 58 is wheat, melons and fertilizer (2026-09-27)
+
+The zone-crew rewrite (§10.1) assumed DSM wins by getting premium goods to the shed fast. Measured before building it.
+
+**Tools.**
+- `tools/tape2replay.py` rebuilds full replays from the compact DSM tapes. The engine re-steps the seed and both seats' actions, and all 12 games tested match the tape's final money.
+- `tools/crewtrace.py` reports, per seat, for days D0-D1:
+  - pocket latency;
+  - shed deliveries by hour;
+  - trips between shed visits;
+  - quadrant share of each unit's ops;
+  - sales by hour and price;
+  - an op strip of one day per unit.
+- `scratchpad/cashcmp.py` compares market cash by item and phase, US vs RIVAL (anatomy.market_cash).
+
+**Crews, days 11-27.** DSM: 12 ladder games. Us (B) and sub 58: 8 CRN games against each other.
+
+| | DSM | us | sub 58 |
+|---|---|---|---|
+| units/day | 12.0 | 12.5 | 11.5 |
+| ops / moves per unit-turn | 0.58 / 0.41 | 0.53 / 0.47 | 0.54 / 0.41 |
+| ops in modal quadrant | 94% | 93% | 92% |
+| pocket turns, strawberry / milk / wool / egg | 7.6 / 6.7 / 8.5 / 11.7 | 7.6 / 10.0 / 9.9 / 7.9 | 9.6 / 9.1 / 8.2 / 8.7 |
+| premium shed deliveries per unit-day | 0.28 | 0.23 | 0.24 |
+
+- DSM is not faster to the shed than we are, and we already work in zones.
+- The deliver oracle (+$12.7k) is a ceiling that nobody reaches, so it does not locate the gap.
+- DSM does sell on the drain clock (hours 1, 5, 9, 13, 17, 21: the turn after each 4-turn town drain). We sell every hour, and most premium goods sell at hour 0.
+
+**Where our −$26.5k vs sub 58 is** (same 8 games, market cash, us minus sub 58):
+
+| item | d0-10 | d11-27 | d28-29 | total |
+|---|---|---|---|---|
+| wheat net (sell − buy) | +0.2k | −6.1k | −1.5k | **−7.4k** |
+| melon | −8.8k | +3.3k | 0 | **−5.6k** |
+| fertilizer (sell − buy) | −0.5k | −4.2k | +0.2k | **−4.5k** |
+| milk | −1.7k | −1.3k | −0.8k | −3.8k |
+| strawberry | 0 | −2.9k | +0.5k | −2.4k |
+| wool | −0.6k | −0.8k | −0.6k | −2.0k |
+| tomato | 0 | +1.8k | +0.5k | +2.3k |
+| hires (§10.2) | | | | about −3k |
+
+- **Wheat:** sub 58's wheat pump (sub 39 MPC) trades $218k / $228k of wheat in days 11-27; we trade $5k / $8k.
+- **Melons:** on day 10 sub 58 sends 7-8 units to water and harvest one melon tile each at about hour 5. They carry the melons straight back, so the melons sell at hours 9-11 at $242. Our units harvest at the same time but finish their routes first, so our melons sell at hours 20-22 and at day 11, hour 0 ($188).
+- **Fertilizer:** from day 13 (`FERT_SELL_UNTIL`) we spend our fertilizer on crops; sub 58 sells it.
+
+**Built:** `src/pump.py` ports sub 39's pump and unwind as a market layer after farm.py's action (`SUB52_PUMP=1`).
+- On an entry turn, farm.py's own wheat sale is deferred.
+- The unwind sells at least the pumped units.
+- Smoke test: days 11-27 wheat buys $81k / sells $85k.
+
+**Round p6** (fresh seeds 9995001+, vs sub 58 and cha22, 16 games each; `validation/e2e/p6.jsonl`) tests PUMP, `FERT_SELL_UNTIL=30`, the melon race (`DUE_RIPE_TURN=6 RUSH_W=10 MELON_COURIER=1`) and all three together, against B.
+
+**Round p6 result** (vs B; 16 paired games per cell; 160 games, no deaths):
+
+| variant | vs cha22 | vs sub 58 |
+|---|---|---|
+| PUMP=1 | −12.3k ± 1.1k (own −6.7k) | −4.9k ± 1.5k (own −2.7k) |
+| FERT_SELL_UNTIL=30 | −17.9k ± 1.6k | −17.5k ± 1.9k |
+| melon race | −1.6k ± 0.9k | −0.1k ± 0.7k |
+| all three | −23.4k | −18.6k |
+
+B's margin is −$25.3k vs cha22 and −$27.1k vs sub 58, 0/16 wins against each.
+
+Reading:
+- **Fertilizer on our crops is worth about $18k.** Sub 58 sells its fertilizer because its farm cannot use it. The −$4.5k fertilizer line in the cash table is not a gap.
+- **The pump is refuted as a port.** On seed 9995001 (paired B vs B+PUMP, `scratchpad/pumpdiff.py`):
+  - In seat 1 our layer never fires: it detects the rival pumping and backs off.
+  - In seat 0 our pump crowds out sub 58's. We lose $2.5k net on wheat. Sub 58 stops pumping and earns **+$12.1k**: wool +7.4k, strawberry +3.3k, milk +2.2k.
+  - So sub 58's pump costs sub 58 its own premium sales, probably through shed room and order slots. Its wheat turnover was never an advantage to copy.
+- **The melon race is neutral.** The sale-price difference does not survive against a rival racing the same melons.
+- **The cash-table gaps are not transferable levers.** Each item is part of sub 58's whole system: its market cash is not a list of separable losses. farm.py stays at −$27k vs sub 58.
+
+## 15. Can any plan for sub 52 beat sub 58? Melon strike, mirror decomposition, handover (2026-09-27)
+
+Goal set by the user: plan sub 52 so that it beats sub 58. Every run is vs sub 58, fresh CRN seeds 9995001+ (8 worlds, seat 0; CRN worlds are seat-symmetric), `E2E_ITEMS=1`.
+
+**Melon strike** (`SUB52_STRIKE`, off by default; `validation/e2e/s1.jsonl`, `s2.jsonl`).
+- Mechanism: melons can't be harvested before age 10 (`first_yield_day`). Only the town center drains melons (1 a day). So on day 10 the first ~70 melons sell at about $240 and the next ~70 at about $150.
+- Sub 58's first melon sale moves the price at hour 10. B sells at hours 12-24 ($169 a unit, sub 58 $232).
+- The strike: from hour 0, units run shed → ripe melon → shed and DROP, so the melons sell that turn. Hires are sized to the melon count, and routes are re-planned when the strike ends.
+- A day-reset trap: every unit restarts on a shed tile each day (hands from hour 1), so nothing can be pre-positioned.
+
+| variant (vs B, n=8) | Δ margin | Δ own | Δ sub 58 |
+|---|---|---|---|
+| STRIKE=1 | −2.5k ± 2.1k | −0.5k | +2.1k |
+| STRIKE=1, melons ring 1 (`PREMIUM_NEAR=MELON NEAR_DIST=1`) | −7.9k ± 2.3k | −1.2k | +6.8k |
+| STRIKE=1, melons ring 2 | −2.1k ± 1.7k | 0.0k | +2.2k |
+| STRIKE=1 + morning strike on sheep/cow pens (`STRIKE_ANIMALS`, snapshot only) | −1.3k ± 1.8k | −1.7k | −0.4k |
+
+- The race itself works. With ring-1 melons, melon cash is +$2.2k for us and −$3.1k for sub 58.
+- But moving the herd out of ring 1 costs 18 wool and 20 eggs, and sub 58's wool, milk and strawberry cash each rise by $2-5k.
+- The animal morning strike does sell milk first (sub 58 milk −$1.2k) but loses 11 wool of care.
+- Refuted: everything is at noise or negative.
+
+**Mirror decomposition** (`hyb58:D=30` is sub 58 vs sub 58; margins −$0.4k to +$2.2k).
+
+| | sub 58 vs sub 58 | B vs sub 58 |
+|---|---|---|
+| sub 58's money | $93.8k | **$109.4k** |
+| the other seat's money | $94.1k | $81.5k |
+
+The −$27.9k gap splits in two:
+- **Own production, −$12.3k.** Our production is $12.3k below sub 58's mirror.
+- **Sub 58's windfall, +$15.6k.** Our lower supply of milk (150 vs 192 sold), wool (125 vs 167) and fertilizer (204 vs 334), plus our late melons, raise sub 58's prices: milk $95 vs $71, wool $143 vs $124, fertilizer $44 vs $36, melon $232 vs $199.
+
+**Handover: farm.py runs sub 58's own farm** (`tools/e2e.py` `hybNN:D=d;<switches>`: the sub NN agent plays days 0..d−1, farm.py from day d; `Farm.takeover()` drops past plan events, counts bought quadrants as done land events, and reacts only to new shops; `h1.jsonl`, `h2.jsonl`).
+
+| handover day | margin | per day |
+|---|---|---|
+| 12 | −16.0k ± 2.3k | −0.9k |
+| 18 | −12.3k ± 2.3k | −1.0k |
+| 24 | −7.1k ± 1.5k | −1.2k |
+| 12 + PUMP | −25.8k | |
+| 12 + PUMP + FEED_SKIP=0 | −32.0k | |
+| 12 + PUMP + FEED_SKIP=0 + FERT_SELL_UNTIL=30 (+ CARROT_FRAC=0.5) | −43.3k (−43.4k) | |
+
+- On the identical farm, farm.py's executor and market layer lose about **$1k a day** from any handover day, and 0/8 games are won.
+- Days 24-29: carrots −$3.5k (the tape plants carrots, our filler plants wheat), wool −$1.0k, wheat −$0.9k, milk −$0.6k.
+- Day 12 on: wheat trading −$4.1k, fertilizer −$1.6k, wool −$1.5k, carrots −$1.4k, and sub 58 gains +$3.5k wool and +$3.0k milk.
+- Switching farm.py to sub 58's mechanisms (pump port, full feeding, selling all fertilizer) makes the handover far worse. farm.py's versions of them cost labor or crop yield, so they are not what sub 58 does.
+
+**Answer.** No plan run by farm.py beats sub 58:
+- The plan is not the gap. Handed sub 58's own day-12 farm, farm.py still loses $16k.
+- §11 showed that even a perfect executor with free hires reaches only parity.
+- To beat sub 58, sub 52 would need an executor and market layer better than a tape per day of play, and none of the ~40 executor levers tried in §6-§15 got there.
+- The measured ways past sub 58 are in the tape lineage: sub 66 wins 62.5% (fast-sim, +$136 a game). Sub 52 stays a research track.
+
+### 15.1 Levers on sub 58's own executor (2026-09-27, later)
+
+Since farm.py's executor is the gap, I tested the §15 levers on sub 58 itself: can a sub 58 variant beat sub 58? Same 8 worlds, seat 0. The reference is the mirror, sub 58 vs sub 58: margins −$0.4k to +$2.2k.
+
+- **Melon strike on the tape's units** (`src/mstrike.py`; e2e agent `mst58[:CHAIN=k;UNTIL=h]`): the layer takes over the nearest units on the ripe day.
+  - The tape does not recover: −$20.3k (1 melon per unit), −$5.2k (2), −$27.3k (until hour 9).
+  - The race is already nearly won by the tape itself. Its day-10 crews go almost straight to the melons: harvests at hours 5-9, 0-3 PASS turns of slack, first sales at hour 8.
+  - The melon tiles are 3-5 steps from the shed, and hands act only from hour 1, so nothing can deliver much earlier.
+  - Extra hands cannot help either: the tape hires 2 more hands at hour 1, so extras hired at hour 0 would shift its unit indices, and extras hired later arrive after hour 9.
+- **Pump off or capped** (`build/np`, `pm30`, `pm60`; e2e agent `b52/<name>`): −$566 ± 243 (1/8), −$8 (4/8), +$302 (5/8). Neutral.
+  - The p6 "+$12k premium when sub 58 stops pumping" was an effect of our pump. Sub 58's own pump is not a cost to it.
+
+**Verdict:** no lever tested here moves a sub 58 mirror by more than a few hundred dollars. Sub 52 (farm.py) loses about $1k a day on sub 58's own farm. The only measured way past sub 58 remains the tape lineage's small mirror edges: sub 66, 62.5%, +$136 a game.
+
+### 15.2 Stacking vs sub 58, and the DSM bench (2026-09-27, later)
+
+**Stacking** (24 fresh CRN worlds 8800001+, seat 0; `validation/e2e/n2.jsonl`; builds in `build/`, e2e agent `b52/<name>`, gauntlet name `s52_<name>`):
+
+| vs sub 58 | margin | wins | Δ vs sub 66 |
+|---|---|---|---|
+| sub 66 (`build/s66`) | +$562 ± 194 | 20/24 | |
+| sub 58 with pump cap 60 (`build/pm60`) | +$300 ± 80 | 20/24 | −$263 |
+| sub 58 with pump cap 30 (`build/pm30`) | +$92 ± 87 | 16/24 | −$470 |
+| sub 66 + pump cap 60 (`build/s66pm60`) | +$475 ± 204 | 20/24 | −$87 ± 20 |
+
+The pump cap is a real mirror edge on sub 58, but it does not stack on sub 66. Sub 66 stays the best build against sub 58.
+
+**DSM bench** (`tools/dsmbench.py`): the DSM proxy pdF24 (DSM's own tape + feed guard) plays each agent in 100 recorded DSM worlds, shops 1-6 pinned as in sub 59's K=6 run.
+
+| agent | margin vs DSM | wins |
+|---|---|---|
+| sub 58 (xtb_ridge4) | −$10.90k ± 1.30k | 4/100 |
+| sub 66 | −$10.63k ± 1.32k | 5/100 |
+| pump cap 60 | −$10.78k ± 1.33k | 5/100 |
+
+- By yarn world (sub 66): no yarn store −$8.3k (38 worlds); yarn in shops 4-6 only −$11.3k; in shops 1-3 only −$10.9k; in both −$14.4k.
+- Mean money: DSM $109.0k, sub 66 $98.4k.
+- Mirror edges are worth hundreds of dollars and DSM's lead is $11k, so no layer closes it. DSM's gap is its farm: more strawberries by day 10, more geese, and herd reactions to the shops. That needs a new plan-and-executor stack; §10-15 show farm.py is not it.
+
+### 15.3 Gold-medal check and the step-1 squeeze (2026-09-27, evening)
+
+- **Leaderboard:** 10,085 teams, so gold means the top 30, about 2795. Our team is 210th at 2491.6.
+- **Sub 66 on the ladder:** 41-8 after 49 games (`runs/ladder66/index.json`, `tools/pull_ladder.py`). Its opponents are 2350-2500 teams, and its wins are clone-mirror margins.
+- **Newer public notebooks** (pulled to `other_people/new0927`; not run: running new external code needs the user's permission). They report 2749-2842 live with V4x-lineage bases plus market micro-races: a 10-unit opening round trip, a step-1 wheat squeeze and sale-race layers.
+- **Squeeze on sub 66** (`build/s66sq30`, `build/s66sq90`; 10 CRN worlds × 6 rivals, seat 0; `validation/e2e/q1.jsonl`):
+  - sq30: exactly $0 against every rival.
+  - sq90: −$23k against every rival. Our line leaves step 1 at $1,042, next to the $1,034 hire threshold, so the round trip's rounding loss starves the opening.
+  - Refuted for our line.
+- **Build trap:** a layer appended to a tape build must `del agent` before redefining it. Otherwise the loader's "last callable" is the old agent, and the layer silently does nothing.
+- **Public agents run with the user's permission** (`other_people/new0927`, registered as `n27_*` in submission_53's gauntlet).
+  - DSM bench:
+
+    | agent | margin vs DSM | vs sub 66 |
+    |---|---|---|
+    | sub 66 | −$10.6k | |
+    | demand-preserving / ttv1 (same agent) | −$11.7k | −$1.1k |
+    | frontier | −$12.6k | −$2.0k |
+    | 2900 meta reflex | −$13.3k | −$2.7k |
+    | melon squeeze | −$14.2k | −$3.6k |
+    | MarketShock (`n27_a`) | −$156k | its builder failed (`MODE` undefined), so the build is broken |
+
+  - Head-to-head (`validation/pub1.jsonl`, 12 seeds × both seats): sub 66 goes 89/96 (+$1.8k): demand 23/24, meta reflex 23/24, frontier 19/24, melon 24/24.
+  - Their 2749-2842 ratings are from earlier ladder states. None is a stronger base than sub 66, so the public-base route to gold is closed too.

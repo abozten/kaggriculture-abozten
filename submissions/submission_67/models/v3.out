@@ -1,0 +1,24 @@
+loaded 1644 seat-games 1182036 turns 12070243 units 43s
+train turns 1130268 val turns 51768
+ep 0  train lu 1.2373 lm 0.3302  val lu 0.4654 lm 0.1316 uacc 0.8358 macc 0.9635 mnz 0.3709 mturn 0.5012  248s
+ep 1  train lu 0.5174 lm 0.2398  val lu 0.3512 lm 0.1137 uacc 0.8753 macc 0.9701 mnz 0.5345 mturn 0.5757  429s
+ep 2  train lu 0.4606 lm 0.2268  val lu 0.3247 lm 0.1080 uacc 0.8849 macc 0.9720 mnz 0.5548 mturn 0.5933  617s
+ep 3  train lu 0.4369 lm 0.2206  val lu 0.3084 lm 0.0982 uacc 0.8900 macc 0.9735 mnz 0.5658 mturn 0.6130  832s
+ep 4  train lu 0.4214 lm 0.2168  val lu 0.3001 lm 0.0962 uacc 0.8938 macc 0.9737 mnz 0.5774 mturn 0.6165  1049s
+ep 5  train lu 0.4087 lm 0.2140  val lu 0.2861 lm 0.0926 uacc 0.8986 macc 0.9751 mnz 0.6230 mturn 0.6324  1263s
+ep 6  train lu 0.3978 lm 0.2117  val lu 0.2767 lm 0.0930 uacc 0.9011 macc 0.9756 mnz 0.6175 mturn 0.6403  1520s
+ep 7  train lu 0.3879 lm 0.2097  val lu 0.2686 lm 0.0905 uacc 0.9046 macc 0.9763 mnz 0.6514 mturn 0.6475  1749s
+ep 8  train lu 0.3783 lm 0.2079  val lu 0.2614 lm 0.0891 uacc 0.9065 macc 0.9764 mnz 0.6326 mturn 0.6495  1976s
+ep 9  train lu 0.3688 lm 0.2061  val lu 0.2591 lm 0.0843 uacc 0.9094 macc 0.9777 mnz 0.6669 mturn 0.6655  2197s
+ep 10  train lu 0.3588 lm 0.2045  val lu 0.2504 lm 0.0820 uacc 0.9114 macc 0.9782 mnz 0.6613 mturn 0.6689  2434s
+ep 11  train lu 0.3488 lm 0.2030  val lu 0.2465 lm 0.0820 uacc 0.9135 macc 0.9784 mnz 0.6885 mturn 0.6733  2658s
+ep 12  train lu 0.3385 lm 0.2016  val lu 0.2431 lm 0.0802 uacc 0.9149 macc 0.9789 mnz 0.6736 mturn 0.6800  2883s
+ep 13  train lu 0.3280 lm 0.2002  val lu 0.2417 lm 0.0797 uacc 0.9166 macc 0.9791 mnz 0.6869 mturn 0.6825  3111s
+ep 14  train lu 0.3176 lm 0.1990  val lu 0.2391 lm 0.0785 uacc 0.9175 macc 0.9794 mnz 0.6828 mturn 0.6860  3344s
+ep 15  train lu 0.3075 lm 0.1978  val lu 0.2413 lm 0.0782 uacc 0.9180 macc 0.9797 mnz 0.6971 mturn 0.6915  3566s
+ep 16  train lu 0.2985 lm 0.1969  val lu 0.2430 lm 0.0772 uacc 0.9183 macc 0.9799 mnz 0.7035 mturn 0.6942  3778s
+ep 17  train lu 0.2912 lm 0.1961  val lu 0.2447 lm 0.0769 uacc 0.9185 macc 0.9799 mnz 0.6998 mturn 0.6953  4000s
+ep 18  train lu 0.2861 lm 0.1956  val lu 0.2465 lm 0.0769 uacc 0.9185 macc 0.9800 mnz 0.7013 mturn 0.6960  4197s
+ep 19  train lu 0.2836 lm 0.1953  val lu 0.2472 lm 0.0769 uacc 0.9186 macc 0.9800 mnz 0.7012 mturn 0.6960  4393s
+tau SELL WHEAT=0.364 SELL CARROT=0.340 SELL TOMATO=0.325 SELL STRAWBERRY=0.467 SELL MELON=0.341 SELL EGG=0.310 SELL MILK=0.424 SELL WOOL=0.452 SELL FERTILIZER=0.431 BUY_LAND=0.281 HIRE=0.375 BUY_ANIMAL GOOSE=0.375 BUY_ANIMAL COW=0.320 BUY_ANIMAL SHEEP=0.327 BUY_SEED WHEAT=0.482 BUY_SEED CARROT=0.297 BUY_SEED TOMATO=0.366 BUY_SEED STRAWBERRY=0.363 BUY_SEED MELON=0.209 BUY_PRODUCT WHEAT=0.350 BUY_PRODUCT FERTILIZER=0.140
+done

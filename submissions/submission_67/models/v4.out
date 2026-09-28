@@ -1,0 +1,16 @@
+loaded 4890 seat-games 3515910 turns 35636858 units 134s
+train turns 3338317 val turns 177593
+ep 0  train lu 0.9207 lm 0.3047  val lu 0.4676 lm 0.1545 uacc 0.8379 macc 0.9599 mnz 0.3832 mturn 0.5436  751s
+ep 1  train lu 0.5570 lm 0.2543  val lu 0.4205 lm 0.1386 uacc 0.8516 macc 0.9624 mnz 0.4073 mturn 0.5700  1355s
+ep 2  train lu 0.5280 lm 0.2474  val lu 0.4018 lm 0.1344 uacc 0.8583 macc 0.9638 mnz 0.4392 mturn 0.5856  1957s
+ep 3  train lu 0.5093 lm 0.2433  val lu 0.3864 lm 0.1328 uacc 0.8642 macc 0.9646 mnz 0.4533 mturn 0.5920  2556s
+ep 4  train lu 0.4942 lm 0.2400  val lu 0.3695 lm 0.1292 uacc 0.8695 macc 0.9656 mnz 0.4681 mturn 0.6016  3160s
+ep 5  train lu 0.4804 lm 0.2372  val lu 0.3599 lm 0.1252 uacc 0.8730 macc 0.9661 mnz 0.4757 mturn 0.6068  3772s
+ep 6  train lu 0.4671 lm 0.2345  val lu 0.3455 lm 0.1241 uacc 0.8778 macc 0.9667 mnz 0.4778 mturn 0.6109  4343s
+ep 7  train lu 0.4545 lm 0.2321  val lu 0.3383 lm 0.1206 uacc 0.8807 macc 0.9676 mnz 0.5034 mturn 0.6215  4875s
+ep 8  train lu 0.4427 lm 0.2299  val lu 0.3289 lm 0.1190 uacc 0.8840 macc 0.9683 mnz 0.5118 mturn 0.6279  5408s
+ep 9  train lu 0.4324 lm 0.2280  val lu 0.3238 lm 0.1173 uacc 0.8860 macc 0.9688 mnz 0.5222 mturn 0.6339  5940s
+ep 10  train lu 0.4244 lm 0.2267  val lu 0.3212 lm 0.1165 uacc 0.8870 macc 0.9690 mnz 0.5259 mturn 0.6358  6473s
+ep 11  train lu 0.4198 lm 0.2261  val lu 0.3207 lm 0.1163 uacc 0.8872 macc 0.9691 mnz 0.5266 mturn 0.6367  7005s
+tau SELL WHEAT=0.430 SELL CARROT=0.354 SELL TOMATO=0.315 SELL STRAWBERRY=0.439 SELL MELON=0.271 SELL EGG=0.384 SELL MILK=0.403 SELL WOOL=0.397 SELL FERTILIZER=0.452 BUY_LAND=0.340 HIRE=0.367 BUY_ANIMAL GOOSE=0.344 BUY_ANIMAL COW=0.313 BUY_ANIMAL SHEEP=0.299 BUY_SEED WHEAT=0.425 BUY_SEED CARROT=0.303 BUY_SEED TOMATO=0.303 BUY_SEED STRAWBERRY=0.359 BUY_SEED MELON=0.266 BUY_PRODUCT WHEAT=0.451 BUY_PRODUCT FERTILIZER=0.468
+done

@@ -96,6 +96,9 @@ PLACE_W = float(os.environ.get("SUB52_PLACE_W", 3))
 OPEN_UNTIL = int(os.environ.get("SUB52_OPEN_UNTIL", 12))   # opening cash engine (PLAN.md §12): these apply before this day
 OPEN_COURIER = int(os.environ.get("SUB52_OPEN_COURIER", 0))   # courier threshold in the opening (day-9 wool, $530 a pocket, rode to the hour-0 glut)
 OPEN_SHEEP = os.environ.get("SUB52_OPEN_SHEEP", "0") == "1"   # sheep fed + cared daily in the opening (4 wool a cycle, not 3: the wool funds SW)
+STRIKE = int(os.environ.get("SUB52_STRIKE", 0))   # melon strike: on the ripe day units run straight from the shed to ripe melons (up to this many each) and back, sold before the rival's crew (sub 58 sells from hour 10; first ~70 melons ~$240, the next ~70 ~$150)
+STRIKE_UNTIL = int(os.environ.get("SUB52_STRIKE_UNTIL", 12))
+STRIKE_CHAIN = int(os.environ.get("SUB52_STRIKE_CHAIN", 2))   # a unit's next strike tile is at most this far from its last one
 DUE_RIPE_TURN = int(os.environ.get("SUB52_DUE_RIPE_TURN", 14))   # ripe-premium deadline (DSM sells day-10 melons from hour 9)
 CHOOSE_DAYS = tuple(int(d) for d in os.environ.get("SUB52_CHOOSE", "").split(",") if d)   # shop-matched plan switch days (shops appear days 3, 6, 9)
 REACTOR_MODE = int(os.environ.get("SUB52_REACTOR", "0"))   # 1: DSM's daily decisions from state + shops (reactor.py); 2: only their shop-specific part, added to the default plan
@@ -453,6 +456,8 @@ class Farm:
         self.buy_key, self.buy_plan = None, []
         self.dropping = set()
         self.couriers = set()
+        self.strike_tiles, self.strike_tiles_n = set(), 0
+        self.strike, self.strike_on = {}, False    # unit -> melon tiles still to harvest; strike running today
         self._why, self._target, self._last_move, self._last_target = "other", None, {}, {}
         self.day = -1
         self.chosen_day = -1
@@ -465,6 +470,7 @@ class Farm:
     def new_day(self, obs):
         self.day = obs["day"]
         self.claims = {}
+        self.strike, self.strike_on = {}, False
 
     def events_on(self, day, typ=None):
         return [e for e in self.plan["events"] if e["day"] == day and (typ is None or e["type"] == typ)]
@@ -552,6 +558,17 @@ class Farm:
         for d, typ, what, n in new:
             self.plan["events"].append(dict(day=d, type=typ, n=n, src="r", **({"kind": what} if typ == "animal" else {"crop": what})))
         self.log.setdefault("react", []).append((day, [(d, w, n) for d, _, w, n in new]))
+
+    def takeover(self, obs):
+        """Taking over a farm another agent ran until today (hybrid runs): the plan's past events are
+        done, bought quadrants count as its first land events, and only shops revealed from now are
+        reacted to."""
+        day, farm = obs["day"], obs["farms"][obs["player"]]
+        ev = [e for e in self.plan["events"] if e["day"] >= day and e["type"] != "land"]
+        lands = [e for e in self.plan["events"] if e["type"] == "land" and e["day"] >= day]
+        done = [dict(day=-1, type="land") for _ in range(len(farm["unlocked_quadrants"]) - 1)]
+        self.plan["events"] = sorted(done + lands + ev, key=lambda e: e["day"])
+        self.react_shops = max(0, len(obs["town"]["unlocked_shops"]) - 1)
 
     def cancel(self, day, typ, what, n):
         """Remove up to n not-yet-done units of pending base-plan events (today, then the soonest ahead)."""
@@ -947,6 +964,8 @@ class Farm:
             if hour > 3:
                 return []
             need = self.route_n
+            if STRIKE and self.strike_tiles_n:
+                need = max(need, min(MAX_UNITS, 1 + math.ceil(self.strike_tiles_n / STRIKE)))
         elif hour == 0:
             need = min(MAX_UNITS, self.units_needed(obs, farm, private, jobs))
             self.log.setdefault("load0", [0] * 30)[obs["day"]] = self.load(farm, private, jobs)
@@ -1086,6 +1105,45 @@ class Farm:
                 rt = [k for k in self.routes[u] if k in index]
                 rt.insert(q, p)
                 self.routes[u] = rt
+
+    def strike_plan(self, farm, jobs, positions, invs, hour):
+        """Melon strike: ripe melon tiles are split among units nearest-first (chains of up to STRIKE
+        tiles); each unit harvests its tiles and walks the melons straight to the shed (DROP, sold
+        the same turn). Returns {unit: action} for the units still on the strike."""
+        tiles = {p for p, ops in jobs.items() if "HARVEST" in ops and isinstance(farm["tiles"][p[1]][p[0]], dict)
+                 and farm["tiles"][p[1]][p[0]].get("crop") == "MELON"}
+        if hour == 0:
+            self.strike_tiles_n = len(tiles)
+        self.strike_tiles = tiles
+        for u in list(self.strike):
+            self.strike[u] = [p for p in self.strike[u] if p in tiles]
+        left = sorted(tiles - {p for L in self.strike.values() for p in L}, key=lambda p: (shed_dist(p), p))
+        free = [u for u in range(len(positions)) if u not in self.strike
+                and (invs[u] if u < len(invs) else {}).get("MELON", 0) == 0]
+        while left and free:
+            p = left[0]
+            u = min(free, key=lambda u: (dist(positions[u], p), u))
+            free.remove(u)
+            chain = [p]; left.remove(p)
+            while len(chain) < STRIKE and left:
+                q = min(left, key=lambda q: (dist(chain[-1], q) + shed_dist(q), q))
+                if dist(chain[-1], q) > STRIKE_CHAIN:
+                    break
+                chain.append(q); left.remove(q)
+            self.strike[u] = chain
+        out = {}
+        for u, L in list(self.strike.items()):
+            if u >= len(positions):
+                continue
+            pos = positions[u]
+            inv = invs[u] if u < len(invs) else {}
+            if L:
+                out[u] = [step_toward(pos, L[0])] if pos != L[0] else ["HARVEST"]
+            elif inv.get("MELON", 0) > 0:
+                out[u] = ["DROP"] if pos in SHED else [step_toward(pos, min(SHED, key=lambda s_: dist(pos, s_)))]
+            else:
+                del self.strike[u]                 # delivered: back to the routes
+        return out
 
     def route_action(self, u, pos, inv, jobs, shed, seeds, planting, farm, again=True):
         """Follow route u: load inputs at the shed, then work stops in order (deadly stops first
@@ -1255,6 +1313,14 @@ class Farm:
             if o[0] == "BUY_SEED":
                 avail[o[1]] = avail.get(o[1], 0) + o[2]
         jobs = self.prune_plants(jobs, farm, avail)
+        strike_act = self.strike_plan(farm, jobs, positions, invs, hour) if STRIKE and hour <= STRIKE_UNTIL else {}
+        if strike_act or self.strike_on:
+            jobs = {p: ops for p, ops in jobs.items() if p not in self.strike_tiles}
+        if self.strike_on and not strike_act:
+            self.strike_on = False
+            self.route_key = (-1, -1, 0)           # strike over: re-plan routes from the units' real positions
+        elif strike_act:
+            self.strike_on = True
         if ROUTING:
             units = len(positions)
             if (hour <= 2 or self.route_key[0] != day or self.route_key[2] != units) \
@@ -1269,6 +1335,12 @@ class Farm:
         for u, pos in enumerate(positions):
             inv = invs[u] if u < len(invs) else {}
             act = None
+            if u in strike_act:
+                act = strike_act[u]
+                self._why, self._target = "strike", None
+                actions.append(act)
+                self._log_act(u, act, day)
+                continue
             if u in guard:
                 act = self.guard_action(u, pos, inv, guard[u], jobs, shed, farm)
                 if act is not None:
@@ -1537,6 +1609,7 @@ class Farm:
 
 
 _FARMS = {}
+PUMP = os.environ.get("SUB52_PUMP", "0") == "1"   # sub 58's wheat pump as a market layer (pump.py; sub 58 nets ~$7k more on wheat than we do)
 
 
 def agent(obs, config=None):
@@ -1545,8 +1618,18 @@ def agent(obs, config=None):
     if f is None or obs["step"] == 0:
         import copy
         f = _FARMS[me] = Farm(copy.deepcopy(PLAN))
+        if obs["day"] > 0:
+            f.takeover(obs)
     try:
-        return f.act(obs)
+        act = f.act(obs)
+        if PUMP:
+            try:
+                import pump
+                act = pump.layer(obs, act)
+            except Exception:
+                import traceback
+                f.log.setdefault("errors", []).append(traceback.format_exc()[-400:])
+        return act
     except Exception:
         import traceback
         f.log.setdefault("errors", []).append(traceback.format_exc()[-400:])
