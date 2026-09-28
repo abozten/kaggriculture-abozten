@@ -145,16 +145,30 @@ def main():
         paths += sorted(glob.glob(os.path.join(ROOT, 'scratch', 'top_bc', 'tapes', '*.json.gz')))
     subs = sorted(set(KNOWN) | {json.load(gzip.open(p, 'rt', encoding='utf-8')).get('sub') for p in paths if 'dsm_bc' in p})
     json.dump(subs, open(os.path.join(OUT, 'styles.json'), 'w'))
+    limit = int(os.environ.get('S67_LIMIT', '0'))
+    if 0 < limit < len(paths):
+        paths = [paths[i] for i in np.linspace(0, len(paths) - 1, limit, dtype=int)]
     print(len(paths), 'tapes', len(subs), 'styles', flush=True)
     t0 = time.time()
-    with Pool(workers) as pool, open(os.path.join(OUT, 'index.jsonl'), 'a') as fo:
-        for i, res in enumerate(pool.imap_unordered(run, [(p, subs, top) for p in paths]), 1):
-            for m in res:
-                fo.write(json.dumps(m) + '\n'); fo.flush()
-                if not m['ok']:
-                    print('MISMATCH', m['ep'], m['money'], m['rec'], flush=True)
-            if i % 25 == 0:
-                print(i, '/', len(paths), '%.0fs' % (time.time() - t0), flush=True)
+    jobs = [(p, subs, top) for p in paths]
+    if workers == 1:
+        results = map(run, jobs)
+    else:
+        pool = Pool(workers)
+        results = pool.imap_unordered(run, jobs)
+    try:
+        with open(os.path.join(OUT, 'index.jsonl'), 'a') as fo:
+            for i, res in enumerate(results, 1):
+                for m in res:
+                    fo.write(json.dumps(m) + '\n'); fo.flush()
+                    if not m['ok']:
+                        print('MISMATCH', m['ep'], m['money'], m['rec'], flush=True)
+                if i % 25 == 0:
+                    print(i, '/', len(paths), '%.0fs' % (time.time() - t0), flush=True)
+    finally:
+        if workers != 1:
+            pool.close()
+            pool.join()
 
 
 if __name__ == '__main__':

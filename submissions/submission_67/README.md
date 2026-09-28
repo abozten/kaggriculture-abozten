@@ -1,5 +1,7 @@
 # Sub 67: DSM behavioural clone
 
+The [opponent-detail feature pilot](validation/oppdetail160.md) reused 160 archived DSM tapes and did not improve reliably over frozen v2f. It is experimental and not promoted.
+
 A closed-loop, per-unit imitation of DSM (the #1 team), trained on 1,630 of DSM's ladder games (15 submissions, 09-21 to 09-27).
 
 ## Pipeline

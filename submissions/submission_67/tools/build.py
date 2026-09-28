@@ -22,12 +22,15 @@ def main():
     buf = io.BytesIO()
     np.savez_compressed(buf, **{k: W[k].astype(np.float16) for k in W.files})
     b64 = base64.b64encode(buf.getvalue()).decode()
-    extra, nstyle = {144: (0, 16), 168: (1, 16), 184: (1, 32)}[W['gproj.weight'].shape[1]]   # feature layout by model version
+    extra, nstyle, opp_detail = {144: (0, 16, 0), 168: (1, 16, 0), 184: (1, 32, 0),
+                                 195: (1, 16, 1)}[W['gproj.weight'].shape[1]]   # feature layout by model version
     src = lambda f: (open(os.path.join(S67, 'src', f), encoding='utf-8').read().replace('EXTRA = 1 ', 'EXTRA = %d ' % extra)
-                     .replace('N_STYLE = 32 ', 'N_STYLE = %d ' % nstyle))
+                     .replace('N_STYLE = 32 ', 'N_STYLE = %d ' % nstyle)
+                     .replace("OPP_DETAIL = int(__import__('os').environ.get('S67_OPP_DETAIL', '0'))",
+                              'OPP_DETAIL = %d' % opp_detail))
     agent = (src('agent.py').replace('STYLE = 14\n', 'STYLE = %d\n' % style).replace('MASK = 1\n', 'MASK = %d\n' % mask)
              .replace('COORD = 0 ', 'COORD = %d ' % coord))
-    cal = os.path.join(S67, 'models', model + '.json')
+    cal = os.path.join(S67, 'models', os.environ.get('S67_TAU_MODEL', model) + '.json')
     if tau and os.path.exists(cal):
         agent = agent.replace('TAU = None ', 'TAU = %r ' % [round(t, 4) for t in json.load(open(cal))['tau']])
     out = ['"""Sub 67 DSM behavioural clone: model %s, style %d, mask %d (built by tools/build.py)."""' % (model, style, mask),

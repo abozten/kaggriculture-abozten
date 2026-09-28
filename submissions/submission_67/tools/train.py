@@ -133,7 +133,15 @@ def main():
 
     net = Net(width, blocks, Gl.shape[1]).to(DEV)
     if os.environ.get('S67_INIT'):
-        net.load_state_dict(torch.load(os.path.join(S67, 'models', os.environ['S67_INIT'] + '.pt'), map_location=DEV))
+        prior = torch.load(os.path.join(S67, 'models', os.environ['S67_INIT'] + '.pt'), map_location=DEV, weights_only=True)
+        if prior['gproj.weight'].shape[1] < net.gproj.weight.shape[1]:
+            old_width = prior['gproj.weight'].shape[1]
+            assert prior['gproj.weight'].shape[0] == net.gproj.weight.shape[0]
+            expanded = torch.zeros_like(net.gproj.weight)
+            expanded[:, :old_width] = prior['gproj.weight']
+            prior['gproj.weight'] = expanded
+            say('expanded gproj', old_width, 'to', expanded.shape[1], 'with zero new columns')
+        net.load_state_dict(prior)
         say('init from', os.environ['S67_INIT'])
     opt = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-4)
     B = 512

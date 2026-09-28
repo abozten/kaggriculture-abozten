@@ -18,6 +18,7 @@ SHOPS = ['BAKERY', 'BRUNCH_SPOT', 'FARMERS_MARKET', 'ICE_CREAM_SHOP', 'PET_CAFE'
          'YARN_STORE']
 QUADS = ['NW', 'NE', 'SW', 'SE']
 SHED = ((4, 4), (5, 4), (4, 5), (5, 5))
+PERIOD = {'TOMATO': 1, 'STRAWBERRY': 2, 'GOOSE': 1, 'COW': 2, 'SHEEP': 3}
 MAX_UNITS = 16
 N_STYLE = 32           # style slot: v1-v3 = DSM submission (16 slots), v4+ = top-team leaderboard rank
 N_STYLE = int(__import__('os').environ.get('S67_NSTYLE', N_STYLE))   # dump.py of v2-layout data: S67_NSTYLE=16
@@ -73,8 +74,9 @@ def _g(d, k, default=0):
 
 
 EXTRA = 1          # v2+: per-item goods carried (all units / units at the shed); v1 models use EXTRA = 0
+OPP_DETAIL = int(__import__('os').environ.get('S67_OPP_DETAIL', '0'))  # experimental; old builds stay byte-for-byte compatible
 NG0 = 24 + 30 + 6 + 4 + 3 + 2 * len(ITEMS) + len(CROPS) + 2 * len(PRODUCTS) + len(SHOPS) + 3 + 3 + N_STYLE
-NG = NG0 + (2 * len(ITEMS) if EXTRA else 0)
+NG = NG0 + (2 * len(ITEMS) if EXTRA else 0) + (3 * len(PRODUCTS) if OPP_DETAIL else 0)
 
 
 def encode(obs, style=0):
@@ -84,6 +86,9 @@ def encode(obs, style=0):
     farm, opp = obs['farms'][me], obs['farms'][1 - me]
     pv = obs['private']
     grid = np.zeros((NCH, 10, 10), np.int8)
+    opp_counts = np.zeros(len(PRODUCTS), np.float32) if OPP_DETAIL else None
+    opp_held = np.zeros(len(PRODUCTS), np.float32) if OPP_DETAIL else None
+    opp_due = np.zeros(len(PRODUCTS), np.float32) if OPP_DETAIL else None
     for y in range(10):
         row, orow = farm['tiles'][y], opp['tiles'][y]
         for x in range(10):
@@ -91,7 +96,27 @@ def encode(obs, style=0):
             grid[0, y, x], grid[1, y, x], grid[2, y, x], grid[3, y, x], grid[4, y, x] = v[0], v[1], v[2], v[3], v[4]
             grid[5, y, x], grid[6, y, x], grid[7, y, x], grid[8, y, x], grid[9, y, x] = v[5], v[6], v[7], v[8], v[9]
             grid[13, y, x] = v[10]
-            grid[12, y, x] = tile_ints(orow[x], day)[0]
+            ot = orow[x]
+            grid[12, y, x] = tile_ints(ot, day)[0]
+            if OPP_DETAIL and isinstance(ot, dict):
+                if ot.get('kind') == 'PLANT':
+                    product = ot.get('crop')
+                else:
+                    product = {'GOOSE': 'EGG', 'COW': 'MILK', 'SHEEP': 'WOOL'}.get(ot.get('animal'))
+                if product in PRODUCTS:
+                    p = PRODUCTS.index(product)
+                    opp_counts[p] += 1
+                    opp_held[p] += max(0, ot.get('yield_units', 0))
+                    kind = ot.get('crop') if ot.get('kind') == 'PLANT' else ot.get('animal')
+                    placed = ot.get('planted_day') if ot.get('kind') == 'PLANT' else ot.get('placed_day')
+                    if placed is not None:
+                        for future in (day + 1, day + 2):
+                            since_first = future - placed - FIRST[kind]
+                            if kind in PERIOD:
+                                if since_first >= 0 and since_first % PERIOD[kind] == 0 and (kind not in CROPS or since_first // PERIOD[kind] < 4):
+                                    opp_due[p] += 1
+                            elif since_first == 0:
+                                opp_due[p] += 1
     pos = [tuple(farm['farmer'])] + [tuple(p) for p in (farm.get('hands') or [])]
     for (x, y) in pos:
         grid[10, y, x] = min(grid[10, y, x] + 1, 15)
@@ -145,6 +170,11 @@ def encode(obs, style=0):
                 if at:
                     g[o + len(ITEMS) + i] += n / 10
         o += 2 * len(ITEMS)
+    if OPP_DETAIL:
+        g[o:o + len(PRODUCTS)] = opp_counts / 20
+        g[o + len(PRODUCTS):o + 2 * len(PRODUCTS)] = np.log1p(opp_held) / 5
+        g[o + 2 * len(PRODUCTS):o + 3 * len(PRODUCTS)] = opp_due / 20
+        o += 3 * len(PRODUCTS)
     assert o == NG
 
     invs = pv.get('inventories') or []
