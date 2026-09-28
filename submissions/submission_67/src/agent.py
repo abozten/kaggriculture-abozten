@@ -1,8 +1,10 @@
 """Sub 67 DSM behavioural clone agent. Needs feat.py, net.py and WEIGHTS (dict of arrays) in scope.
 
 Switches (module globals, set by build.py): STYLE (DSM submission slot), MASK (argmax over legal ops only),
-COORD (units choose in engine order against a working copy of the farm, so two units never claim the same
-fertilizer / harvest / feed / care / tile, and wasteful ops such as re-fertilizing are masked).
+COORD (opt-in: units choose in engine order against a working copy of the farm tiles, so two units never claim the
+same fertilizer / harvest / feed / care / tile, and wasteful ops such as re-fertilizing are masked. Tiles only, and
+animal PLACE untracked: simulating the shed lost 0/24 to v3f (validation/co1.jsonl), tracking PLACE 0/24 (co3.jsonl);
+this version 14/24, +$1.1k +- 0.7k (co4.jsonl)).
 """
 import numpy as np
 
@@ -11,7 +13,7 @@ from net import NpNet
 
 STYLE = 14
 MASK = 1
-COORD = 1
+COORD = 0          # off by default until the tile-only version clears the gauntlet
 SHED_CAP = 100
 TAU = None          # per market key threshold on P(count>0); None = argmax
 DUMP_FROM = 714     # from this step: sell all shed stock, no buys
@@ -22,14 +24,13 @@ def _tile(farm, x, y):
     return farm['tiles'][y][x]
 
 
-def legal(obs, u, pos, inv, seeds_left, tiles=None, shed=None):
+def legal(obs, u, pos, inv, seeds_left, tiles=None):
     """bool [NV]: ops that are not engine no-ops for this unit (PASS always legal).
-    tiles / shed: working copies that already include the effects of earlier units this turn (COORD)."""
+    tiles: working copy that already includes the tile effects of earlier units this turn (COORD)."""
     me = obs['player']
     farm = obs['farms'][me]
     day = int(obs['day'])
-    if shed is None:
-        shed = obs['private'].get('shed') or {}
+    shed = obs['private'].get('shed') or {}
     x, y = pos
     t = (tiles or farm['tiles'])[y][x]
     ok = np.zeros(F.NV, bool)
@@ -80,34 +81,13 @@ def _clone(tiles):
     return [[dict(t) if isinstance(t, dict) else t for t in row] for row in tiles]
 
 
-def _apply(tiles, shed, inv, pos, a, day):
-    """mirror of the engine's _apply_unit_action for the state later units can see (tile, shed, own inventory)"""
+def _apply(tiles, pos, a, day):
+    """mirror of the engine's _apply_unit_action on the tile the unit stands on. Shed ops are left to the engine, and
+    so is animal PLACE: tracking it lost 0/24, -$88.9k vs v3f (validation/co3.jsonl); untracked +$1.1k (co4.jsonl)"""
     x, y = pos
     t = tiles[y][x]
     op = a[0]
-    if op == 'DROP':
-        for it, n in list(inv.items()):
-            take = min(n, max(0, SHED_CAP - sum(shed.values())))
-            if take > 0:
-                shed[it] = shed.get(it, 0) + take
-            del inv[it]
-    elif op == 'PICKUP':
-        n = min(int(a[2]), shed.get(a[1], 0))
-        if n > 0:
-            shed[a[1]] -= n
-            inv[a[1]] = inv.get(a[1], 0) + n
-    elif op == 'PLACE':
-        if a[1] in F.ANIMALS and isinstance(t, dict) and 'animal' not in t:
-            if inv.get(a[1], 0) > 0:
-                inv[a[1]] -= 1
-                tiles[y][x] = {'kind': t.get('kind'), 'animal': a[1], 'placed_day': day, 'yield_units': 0,
-                               'fed_today': False, 'cared_today': False, 'fertilizer_available': False}
-        elif (x, y) in F.SHED:
-            n = min(int(a[2]), inv.get(a[1], 0), max(0, SHED_CAP - sum(shed.values())))
-            if n > 0:
-                inv[a[1]] -= n
-                shed[a[1]] = shed.get(a[1], 0) + n
-    elif t == 'LOCKED':
+    if t == 'LOCKED' or op in ('DROP', 'PICKUP', 'PLACE'):
         return
     elif op == 'PLANT':
         tiles[y][x] = {'kind': 'PLANT', 'crop': a[1], 'planted_day': day, 'watered_today': False, 'yield_units': 0,
@@ -115,16 +95,11 @@ def _apply(tiles, shed, inv, pos, a, day):
     elif op == 'WATER':
         t['watered_today'] = True
     elif op == 'HARVEST':
-        if t.get('kind') == 'PLANT':
-            inv[t['crop']] = inv.get(t['crop'], 0) + t.get('yield_units', 0)
-            if t['crop'] not in ('TOMATO', 'STRAWBERRY'):
-                tiles[y][x] = None
-            else:
-                t['yield_units'] = 0
+        if t.get('kind') == 'PLANT' and t['crop'] not in ('TOMATO', 'STRAWBERRY'):
+            tiles[y][x] = None
         else:
             t['yield_units'] = 0
     elif op == 'FERTILIZE':
-        inv['FERTILIZER'] = inv.get('FERTILIZER', 0) - 1
         t['fertilized_until_day'] = max(t.get('fertilized_until_day', -1), day + 2)
     elif op == 'DIG':
         tiles[y][x] = None
@@ -133,11 +108,9 @@ def _apply(tiles, shed, inv, pos, a, day):
     elif op == 'BUILD_PASTURE':
         tiles[y][x] = {'kind': 'PASTURE'}
     elif op == 'FEED':
-        inv['WHEAT'] = inv.get('WHEAT', 0) - 1
         t['fed_today'] = True
     elif op == 'COLLECT_FERTILIZER':
         t['fertilizer_available'] = False
-        inv['FERTILIZER'] = inv.get('FERTILIZER', 0) + 1
     elif op == 'CARE':
         t['cared_today'] = True
 
@@ -155,13 +128,12 @@ def act(obs):
     pos = [tuple(farm['farmer'])] + [tuple(p) for p in (farm.get('hands') or [])]
     day = int(obs['day'])
     wt = _clone(farm['tiles']) if COORD else None
-    ws = dict(obs['private'].get('shed') or {}) if COORD else None
     acts = []
     for u, p in enumerate(pos):
         inv = invs[u] if u < len(invs) else {}
         logit = ul[u].copy()
         if MASK:
-            logit[~legal(obs, u, p, inv, seeds_left, wt, ws)] = -1e9
+            logit[~legal(obs, u, p, inv, seeds_left, wt)] = -1e9
         k = int(logit.argmax())
         a = F.token_action(k, inv)
         if a[0] == 'PLANT':
@@ -170,7 +142,7 @@ def act(obs):
             else:
                 a = ['PASS']
         if COORD and a[0] not in ('PASS', 'NORTH', 'SOUTH', 'EAST', 'WEST'):
-            _apply(wt, ws, dict(inv or {}), p, a, day)
+            _apply(wt, p, a, day)
         acts.append(a)
     shed = dict(obs['private'].get('shed') or {})
     for u, a in enumerate(acts):     # goods delivered this turn can be sold this turn (units act before the market)

@@ -29,7 +29,7 @@ Agent (`src/agent.py`):
 
 | test | v1e9 | v2f |
 |---|---|---|
-| fidelity: DSM's worlds vs the recorded opponent (16 hold-out games of sub 56541087; DSM made $121.2k) | $128.2k | $135.3k |
+| fidelity: DSM's worlds vs the recorded opponent (8 hold-out games of sub 56541087; DSM made $109.2k) | $115.2k | $124.0k |
 | vs sub 66, 12 seeds × 2 seats | 24/24, +$12.5k | 24/24, +$19.6k |
 | field, 12 seeds × 2 seats each | 120/120, +$13.4k (sub 58, cha22, herd_safe, pop_robust, v57) | 72/72, +$21.7k (sub 58 +$19.6k, cha22 +$22.4k, pop_robust +$23.3k) |
 | v2f vs v1e9 | | 22/24, +$7.0k |
@@ -74,3 +74,28 @@ Most seat-swapped pairs finish with identical money, so there are about 12 indep
 | vs v3f | 20/24, +$1.7k ± 0.4k (paired with v4f: +$1.7k ± 1.0k) |
 
 This is not transitive: v3f beats v2f, and v4df beats v3f but not v2f. None of the v2f/v3f/v4df margins are clearly different from zero on 12 independent worlds.
+
+**Unit coordination (`COORD`, opt-in; `build.py NAME MODEL STYLE 1 1 1`).** The engine applies a player's units in order (farmer, hand 1, ...), but the clone checked every unit against the start-of-turn state. Units stacked on one tile therefore all claimed the same fertilizer, harvest, feed or care. In one v4d game, 73 of 3,950 non-move ops (1.8%) were engine no-ops. With `COORD`, units choose in engine order against a working copy of the tiles, and two extra masks apply: no re-fertilizing a plant whose boost already runs to day + 2, and no DROP that would overflow the shed. Every row is 12 seeds × 2 seats vs v3f (v3 weights, style 14):
+
+| variant | file | wins | margin |
+|---|---|---|---|
+| tiles + shed (PICKUP / DROP / PLACE simulated) | co1.jsonl | 0/24 | −$41.8k |
+| units whose pick was taken stay on their tile | co2.jsonl | 0/12 | −$60.9k |
+| tiles incl. animal PLACE | co3.jsonl | 0/24 | −$88.9k |
+| **tiles, animal PLACE untracked (current `COORD = 1`)** | co4.jsonl | 14/24 | **+$1.1k ± 0.7k** |
+| `COORD = 0` rebuild (control) | co2.jsonl | 11/12 tied | $0 |
+
+v4d with the shed-simulating version (v4dc) lost to both v2f (−$4.4k) and v3f (−$4.7k). A single seed can swing tens of thousands on a change touching less than 1% of unit actions, so a 3-seed split is not evidence. On one seed the two masks changed nothing. The current version is not significant at 12 worlds, so it stays off by default until it clears the field and DSM bench.
+
+**Review fixes (2026-09-28):** `train.py` sizes `gproj` from the dataset (it had failed on data and data2). `fidelity.py` no longer pads with training games; the fidelity row above is now its 8 hold-out games.
+
+**v2xf: collision labels relabelled in training.** `S67_DATA=data2x S67_NSTYLE=16 S67_RELABEL=1 tools/dump.py 8` checks each DSM unit action with the engine's own `_apply_unit_action`, in engine order on a copy of the farm. Actions the engine turns into no-ops become PASS: 63,495 of 12.07M unit labels. A replay with the relabelled actions reproduces DSM's recorded money exactly, and every other array is byte-identical to data2. DSM itself wastes about 1.6% of its non-move ops. `v2x` uses the v2 recipe (width 128, 6 blocks, 16 epochs) and is built as `v2xf` (style 14). Engine no-ops in two games vs v3f fall from 71 and 54 (v2f) to 28 and 20. Results in `validation/rl1.jsonl`:
+
+| test | result |
+|---|---|
+| vs v2f | 10/24, −$0.4k ± 0.7k |
+| vs v3f | 12/24, −$0.5k ± 0.5k |
+
+The model plays cleaner but no stronger.
+
+**Fast tests: `tools/bgauntlet.py`** (same CLI and rows as the gauntlets, 6 procs × 8 threads by default). Worker processes play games as threads on the bare interpreter. The clone's numpy net was about 94% of a game; it is replaced by a stub, and one GPU forward per build serves every waiting game (full fp32, TF32 off). 48 clone games take 101 s, against 13.3 min with `submission_53/tools/gauntlet.py`. 45/48 games reproduce the numpy path's money exactly; the rest diverge after near-tie flips. `--parity REF.jsonl N` checks this. `gauntlet_fast.py` now pins one BLAS thread per worker: OpenBLAS threading made conv3 2.5× slower (8.9 → 3.6 ms).

@@ -12,6 +12,11 @@ deep copy (pickle round-trip) of its observation, as the framework does, so laye
 import json, os, pickle, sys, time, traceback, contextlib, io
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
+# one BLAS thread per worker: OpenBLAS threading makes the clones' small matmuls 2.5x slower (sub 67 conv3 8.9 -> 3.6 ms)
+# and oversubscribes the CPU when several workers run. Set before numpy loads; spawned workers inherit it.
+for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_v, "1")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import gauntlet  # noqa: E402  (agent registry)

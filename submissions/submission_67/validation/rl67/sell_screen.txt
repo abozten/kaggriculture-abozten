@@ -1,0 +1,22 @@
+C:\Users\abozt\OneDrive\Documents\Projects\kaggriculture\submissions\submission_67\validation\rl67\traces\114373332_seat0.txt baseline -21785 -11529 -1963 -493 -300 -364 -37353 -12361 -9767 -7298 -17038 -4471 -1485
+C:\Users\abozt\OneDrive\Documents\Projects\kaggriculture\submissions\submission_67\validation\rl67\traces\114375559_seat0.txt baseline -8615 -39627 -1831 +1747 +3894 -346 -44756 -12110 -2562 -5589 -40024 -3340 -478
+C:\Users\abozt\OneDrive\Documents\Projects\kaggriculture\submissions\submission_67\validation\rl67\traces\114405701_seat0.txt baseline -3267 -25058 -13200 -4862 -890 -56 -35230 -18700 -10422 -8207 -26876 -11305 -4122
+C:\Users\abozt\OneDrive\Documents\Projects\kaggriculture\submissions\submission_67\validation\rl67\traces\114407145_seat1.txt baseline -27614 -29716 -10193 -5478 -234 +4 -29718 -10478 -5950 -1584 -29766 -10257 -5520
+C:\Users\abozt\OneDrive\Documents\Projects\kaggriculture\submissions\submission_67\validation\rl67\traces\114411317_seat0.txt baseline -3937 -31664 -13050 -5178 -122 +213 -31791 -16436 -13495 -6301 -28054 -11998 -4567
+C:\Users\abozt\OneDrive\Documents\Projects\kaggriculture\submissions\submission_67\validation\rl67\traces\114483839_seat1.txt baseline -6283 -35962 -10298 -4279 -529 -362 -26471 -11511 -23213 -7625 -33696 -9273 -3337
+C:\Users\abozt\OneDrive\Documents\Projects\kaggriculture\submissions\submission_67\validation\rl67\traces\114518586_seat1.txt baseline -13808 -30654 -7405 -5214 -1029 -603 -52596 -21256 -17647 -14123 -30922 -6217 -3455
+C:\Users\abozt\OneDrive\Documents\Projects\kaggriculture\submissions\submission_67\validation\rl67\traces\114533414_seat0.txt baseline -9839 -34836 -12713 -4919 -1276 -133 -41640 -31574 -19103 -10090 -33477 -11021 -5127
+C:\Users\abozt\OneDrive\Documents\Projects\kaggriculture\submissions\submission_67\validation\rl67\traces\114540402_seat1.txt baseline -8303 -36710 -17499 -5816 -2566 -3243 -49514 -23160 -15279 -4231 -37397 -16205 -5593
+C:\Users\abozt\OneDrive\Documents\Projects\kaggriculture\submissions\submission_67\validation\rl67\traces\114567970_seat1.txt baseline -2716 -19219 -7114 -4662 -103 +1 -40033 -24142 -17349 -8571 -20835 -8278 -5243
+from=480 ratio=0 mean_delta=-29498 flips=0/10
+from=576 ratio=0 mean_delta=-9527 flips=0/10
+from=624 ratio=0 mean_delta=-3915 flips=0/10
+from=672 ratio=0 mean_delta=-316 flips=0/10
+from=696 ratio=0 mean_delta=-489 flips=0/10
+from=480 ratio=100 mean_delta=-38910 flips=0/10
+from=576 ratio=100 mean_delta=-18173 flips=0/10
+from=624 ratio=100 mean_delta=-13479 flips=0/10
+from=672 ratio=100 mean_delta=-7362 flips=0/10
+from=480 ratio=50 mean_delta=-29808 flips=0/10
+from=576 ratio=50 mean_delta=-9236 flips=0/10
+from=624 ratio=50 mean_delta=-3893 flips=0/10

@@ -59,9 +59,9 @@ def main():
         t = json.load(gzip.open(p, 'rt', encoding='utf-8'))
         tapes.append((t['sub'], t['ep'], p))
     sub = int(sys.argv[3]) if len(sys.argv) > 3 and sys.argv[3] != 'newest' else max(x[0] for x in tapes)
-    pick = [p for (sb, ep, p) in tapes if sb == sub and ep % 20 == 0][:n]     # hold-out games (train.py split)
+    pick = [p for (sb, ep, p) in tapes if sb == sub and ep % 20 == 0][:n]     # hold-out games only (train.py split)
     if len(pick) < n:
-        pick += [p for (sb, ep, p) in tapes if sb == sub and ep % 20 != 0][:n - len(pick)]
+        print('only %d hold-out games for sub %d (asked for %d)' % (len(pick), sub, n), flush=True)
     out = os.path.join(S67, 'validation', 'fid_%s.jsonl' % build)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     t0 = time.time()

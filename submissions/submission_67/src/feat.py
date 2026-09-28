@@ -20,6 +20,7 @@ QUADS = ['NW', 'NE', 'SW', 'SE']
 SHED = ((4, 4), (5, 4), (4, 5), (5, 5))
 MAX_UNITS = 16
 N_STYLE = 32           # style slot: v1-v3 = DSM submission (16 slots), v4+ = top-team leaderboard rank
+N_STYLE = int(__import__('os').environ.get('S67_NSTYLE', N_STYLE))   # dump.py of v2-layout data: S67_NSTYLE=16
 
 # tile classes
 CLS = ['LOCKED', 'EMPTY', 'WEED'] + CROPS + ['COOP', 'PASTURE'] + ANIMALS

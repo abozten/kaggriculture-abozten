@@ -25,12 +25,12 @@ NUM = [(F.CH.index(c), s) for c, s in [('age', 31), ('yield', 15), ('done', 1), 
 
 
 class Net(nn.Module):
-    def __init__(self, width=128, blocks=4):
+    def __init__(self, width=128, blocks=4, ng=F.NG):
         super().__init__()
         self.ecls = nn.Embedding(F.NCLS, 16)
         self.eocls = nn.Embedding(F.NCLS, 8)
         cin = 16 + 8 + len(NUM) + 2
-        self.gproj = nn.Linear(F.NG, 64)
+        self.gproj = nn.Linear(ng, 64)       # global width follows the dataset (data 144, data2 168, data4 184)
         self.stem = nn.Conv2d(cin, width, 3, padding=1)
         self.gstem = nn.Linear(64, width)
         self.blocks = nn.ModuleList([nn.ModuleList([nn.Conv2d(width, width, 3, padding=1),
@@ -131,7 +131,7 @@ def main():
     va_rows = torch.nonzero(split).squeeze(1)
     say('train turns', len(tr_rows), 'val turns', len(va_rows))
 
-    net = Net(width, blocks).to(DEV)
+    net = Net(width, blocks, Gl.shape[1]).to(DEV)
     if os.environ.get('S67_INIT'):
         net.load_state_dict(torch.load(os.path.join(S67, 'models', os.environ['S67_INIT'] + '.pt'), map_location=DEV))
         say('init from', os.environ['S67_INIT'])
