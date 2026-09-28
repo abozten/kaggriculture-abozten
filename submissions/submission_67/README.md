@@ -56,4 +56,21 @@ v2f was uploaded as ref 56619169. After 26 ladder games it had 24 wins and a +$3
 | 10 | 2/24, −$12.7k | +$5.6k |
 | 13 | 5/24, −$1.8k | −$4.9k |
 
-Running: v4 (data4 = top-20 teams, 4,890 seat-games, style = team rank, DSM = 0; width 160, 8 blocks, 12 epochs).
+**v4f** (model `v4`: data4 = top-20 teams, 4,890 seat-games, style = team rank with DSM = 0; width 160, 8 blocks, 12 epochs; built with style 0), `validation/h4.jsonl`:
+
+| test | result |
+|---|---|
+| vs v2f | 9/24, −$1.0k ± 0.8k |
+| vs v3f | 10/24, +$0.0k ± 0.9k |
+
+Most seat-swapped pairs finish with identical money, so there are about 12 independent games per opponent and the ± understates the noise. Day-10 cash is lower than the opponent in 20 of 24 seeds. v4f is no better than v2f or v3f. **Style swap** (`validation/sw4.jsonl`, 6 seeds × 2 seats vs v3f): v4 uses the style slot, so it is not averaging the teams. At style 0 (DSM) the margin is +$0.6k, 6/12. At style 8 it is −$6.0k, 1/12; at style 15, −$10.6k, 0/12; at style 3, −$119k, 0/12. Styles 8 and 15 earn more own money than style 0 but lose on margin.
+
+**v4df** (model `v4d`: v4 fine-tuned on data4 DSM rows only, `S67_STYLES=0 S67_INIT=v4 S67_LR=5e-4`, 6 epochs; built with style 0), `validation/h4d.jsonl`:
+
+| test | result |
+|---|---|
+| DSM hold-out | unit loss 0.228 (v3: 0.247); other metrics the same as v3 |
+| vs v2f | 11/24, −$0.7k ± 0.8k |
+| vs v3f | 20/24, +$1.7k ± 0.4k (paired with v4f: +$1.7k ± 1.0k) |
+
+This is not transitive: v3f beats v2f, and v4df beats v3f but not v2f. None of the v2f/v3f/v4df margins are clearly different from zero on 12 independent worlds.

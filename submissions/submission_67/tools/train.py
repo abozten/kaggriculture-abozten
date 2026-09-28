@@ -4,6 +4,7 @@
 
 Writes models/NAME.pt (torch) and models/NAME.npz (numpy weights for src/net.py); log models/NAME.log.
 Hold-out: games whose ep % 20 == 0.
+Env: S67_STYLES=0,3 keeps only those style slots; S67_INIT=v4 starts from models/v4.pt (fine-tune); S67_LR=5e-4 max lr (default 2e-3).
 """
 import glob, json, math, os, sys, time
 
@@ -73,9 +74,11 @@ def load():
     """all ok seat-games of S67_DATA into preallocated arrays (index.jsonl carries turns/units per game)"""
     D = os.path.join(S67, os.environ.get('S67_DATA', 'data'))
     idx = {}
+    styles = os.environ.get('S67_STYLES')
+    styles = set(map(int, styles.split(','))) if styles else None
     for l in open(os.path.join(D, 'index.jsonl')):
         m = json.loads(l)
-        if m['ok']:
+        if m['ok'] and (styles is None or m['style'] in styles):
             idx[(m['ep'], m['seat'])] = m
     files = []
     for p in sorted(glob.glob(os.path.join(D, '*.npz'))):
@@ -129,11 +132,14 @@ def main():
     say('train turns', len(tr_rows), 'val turns', len(va_rows))
 
     net = Net(width, blocks).to(DEV)
+    if os.environ.get('S67_INIT'):
+        net.load_state_dict(torch.load(os.path.join(S67, 'models', os.environ['S67_INIT'] + '.pt'), map_location=DEV))
+        say('init from', os.environ['S67_INIT'])
     opt = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-4)
     B = 512
     steps_ep = len(tr_rows) // B
     total = steps_ep * epochs
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=2e-3, total_steps=total, pct_start=0.05)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=float(os.environ.get('S67_LR', 2e-3)), total_steps=total, pct_start=0.05)
 
     def batch(rows):
         c = counts[rows]
