@@ -14,6 +14,7 @@ from net import NpNet
 STYLE = 14
 MASK = 1
 COORD = 0          # off by default until the tile-only version clears the gauntlet
+FERT_COORD = 0     # experimental: resolve only same-turn fertilizer collection collisions
 SHED_CAP = 100
 TAU = None          # per market key threshold on P(count>0); None = argmax
 DUMP_FROM = 714     # from this step: sell all shed stock, no buys
@@ -128,14 +129,19 @@ def act(obs):
     pos = [tuple(farm['farmer'])] + [tuple(p) for p in (farm.get('hands') or [])]
     day = int(obs['day'])
     wt = _clone(farm['tiles']) if COORD else None
+    claimed_fert = set()
     acts = []
     for u, p in enumerate(pos):
         inv = invs[u] if u < len(invs) else {}
         logit = ul[u].copy()
         if MASK:
             logit[~legal(obs, u, p, inv, seeds_left, wt)] = -1e9
+        if FERT_COORD and p in claimed_fert:
+            logit[F.VI['COLLECT_FERTILIZER']] = -1e9
         k = int(logit.argmax())
         a = F.token_action(k, inv)
+        if FERT_COORD and a[0] == 'COLLECT_FERTILIZER':
+            claimed_fert.add(p)
         if a[0] == 'PLANT':
             if seeds_left.get(a[1], 0) > 0:
                 seeds_left[a[1]] -= 1

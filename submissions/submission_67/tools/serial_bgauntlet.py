@@ -24,6 +24,7 @@ def main():
     seeds = [base + 104729 * i for i in range(n)]
     jobs = ([(c, o, s) for c in cands for o in opps for s in seeds] +
             [(o, c, s) for c in cands for o in opps for s in seeds])
+    jobs = list(dict.fromkeys(jobs))
     done = set()
     if os.path.exists(out):
         with open(out, encoding='utf-8') as fo:

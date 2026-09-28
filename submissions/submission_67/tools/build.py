@@ -1,6 +1,6 @@
 """Build a single-file Kaggle agent from src/ + models/MODEL.npz.
 
-    python submissions/submission_67/tools/build.py NAME MODEL [STYLE=14] [MASK=1] [TAU=1] [COORD=0]
+    python submissions/submission_67/tools/build.py NAME MODEL [STYLE=14] [MASK=1] [TAU=1] [COORD=0] [FERT_COORD=0]
 
 Writes build/NAME/main.py (registered in the gauntlet as s67_NAME). Weights are embedded as float16 npz, base64.
 """
@@ -18,6 +18,7 @@ def main():
     mask = int(sys.argv[4]) if len(sys.argv) > 4 else 1
     tau = int(sys.argv[5]) if len(sys.argv) > 5 else 1
     coord = int(sys.argv[6]) if len(sys.argv) > 6 else 0
+    fert_coord = int(sys.argv[7]) if len(sys.argv) > 7 else 0
     W = np.load(os.path.join(S67, 'models', model + '.npz'))
     buf = io.BytesIO()
     np.savez_compressed(buf, **{k: W[k].astype(np.float16) for k in W.files})
@@ -29,7 +30,7 @@ def main():
                      .replace("OPP_DETAIL = int(__import__('os').environ.get('S67_OPP_DETAIL', '0'))",
                               'OPP_DETAIL = %d' % opp_detail))
     agent = (src('agent.py').replace('STYLE = 14\n', 'STYLE = %d\n' % style).replace('MASK = 1\n', 'MASK = %d\n' % mask)
-             .replace('COORD = 0 ', 'COORD = %d ' % coord))
+             .replace('COORD = 0 ', 'COORD = %d ' % coord).replace('FERT_COORD = 0 ', 'FERT_COORD = %d ' % fert_coord))
     cal = os.path.join(S67, 'models', os.environ.get('S67_TAU_MODEL', model) + '.json')
     if tau and os.path.exists(cal):
         agent = agent.replace('TAU = None ', 'TAU = %r ' % [round(t, 4) for t in json.load(open(cal))['tau']])
