@@ -49,14 +49,20 @@ ARMS = {
 # Held-out metrics of these arms are on DSM games only: compare them with each other, not with the table above.
 for _a in ('cnn', 'vit', 'vit_tf64'):
     ARMS[_a + '_d'] = dict(ARMS[_a], init=_a, styles=[0], epochs=6, lr=ARMS[_a]['lr'] / 4)
+# vit2 = vit on the refreshed data4 (7,597 seat-games, styles 0-26); vit2_m = the same recipe on M & M & P & Q rows
+# (style 2, ladder #1) instead of DSM.
+ARMS['vit2'] = dict(ARMS['vit'])
+ARMS['vit2_m'] = dict(ARMS['vit2'], init='vit2', styles=[2], epochs=6, lr=ARMS['vit2']['lr'] / 4)
 
 
 # ---------------------------------------------------------------- data
 class Data:
     """all ok seat-games of a dump.py directory on the GPU, plus the previous-action features"""
 
-    def __init__(self, root, dev='cuda', styles=None, frac=1.0, threads=16, host_grid=False):
-        """host_grid: keep grid + glob (the two big per-turn arrays) in host RAM and gather each batch to dev"""
+    def __init__(self, root, dev='cuda', styles=None, frac=1.0, threads=16, host_grid=False, restyle=None):
+        """host_grid: keep grid + glob (the two big per-turn arrays) in host RAM and gather each batch to dev
+        restyle: {(ep, seat): style} moves those seat-games to another style slot (glob one-hot rewritten at load)"""
+        restyle = restyle or {}
         t0 = time.time()
         idx = {}
         for line in open(os.path.join(root, 'index.jsonl')):
@@ -92,6 +98,11 @@ class Data:
                 batch = files[b:b + 4 * threads]
                 for (p, ep, m), d in zip(batch, ex.map(ld, batch)):
                     n, u = len(d['mlab']), len(d['ulab'])
+                    if (ep, m['seat']) in restyle:
+                        so = F.NG0 - F.N_STYLE
+                        d['glob'][:, so:so + F.N_STYLE] = 0
+                        d['glob'][:, so + restyle[(ep, m['seat'])]] = 1
+                        m = dict(m, style=restyle[(ep, m['seat'])])
                     G[r:r + n] = torch.from_numpy(d['grid']).to(dev); Gl[r:r + n] = d['glob']; M[r:r + n] = d['mlab']
                     UT[k:k + u] = d['ut'] + r; U[k:k + u] = d['units']; UL[k:k + u] = d['ulab']
                     games.append((r, n, ep % 20 == 0, m['style']))
@@ -338,7 +349,7 @@ def calibrate(P, T):
     return tau
 
 
-def train_arm(D, name, c, out_dir, epochs=12, batch_turns=1024, log_every=500):
+def train_arm(D, name, c, out_dir, epochs=12, batch_turns=1024, log_every=500, eval_turns=4096):
     """trains one arm, checkpointing every epoch to out_dir/name.ckpt (resumes from it); returns the result dict"""
     os.makedirs(out_dir, exist_ok=True)
     res_path, ck_path = os.path.join(out_dir, name + '.json'), os.path.join(out_dir, name + '.ckpt')
@@ -398,7 +409,7 @@ def train_arm(D, name, c, out_dir, epochs=12, batch_turns=1024, log_every=500):
             if log_every and (i + 1) % log_every == 0:
                 say('  %s ep %d %d/%d lu %.4f lm %.4f  %.0f turns/s' % (
                     name, ep, i + 1, steps[ep], su / (i + 1), sm / (i + 1), (i + 1) * N * L / (time.time() - te)))
-        ev = evaluate(net, D, c)
+        ev = evaluate(net, D, c, turns_per_batch=eval_turns)
         torch.cuda.empty_cache()     # eval activations left in the cache pushed a 12 GB card into WDDM paging (25x slower)
         hist.append(dict(epoch=ep, train_lu=su / steps[ep], train_lm=sm / steps[ep], train_lf=sf / steps[ep], **ev,
                          sec=time.time() - t0))
@@ -406,7 +417,7 @@ def train_arm(D, name, c, out_dir, epochs=12, batch_turns=1024, log_every=500):
             name, ep, su / steps[ep], sm / steps[ep], ' '.join('%s %.4f' % kv for kv in ev.items()), time.time() - t0))
         torch.save(dict(net=net.state_dict(), opt=opt.state_dict(), sched=sched.state_dict(), hist=hist, epoch=ep),
                    ck_path)
-    ev, P, T = evaluate(net, D, c, collect=True)
+    ev, P, T = evaluate(net, D, c, turns_per_batch=eval_turns, collect=True)
     tau = calibrate(P, T)
     torch.save(dict(cfg=c, ng=D.NG, tau=tau, net=net.state_dict()), os.path.join(out_dir, name + '.pt'))
     res = dict(name=name, cfg=c, final=ev, hist=hist, tau=tau,
@@ -501,14 +512,16 @@ class SeqAgent:
 
 
 def play(job):
-    """one game in a worker process: job = (arm, pt_path, opp_name, opp_path, seed, seat)"""
-    arm, pt, oname, opath, seed, seat = job
+    """one game in a worker process: job = (arm, pt_path, opp_name, opp_path, seed, seat[, style]); style = the
+    style slot the clone plays as (default 0 = DSM)"""
+    arm, pt, oname, opath, seed, seat = job[:6]
+    style = job[6] if len(job) > 6 else 0
     torch.set_num_threads(1)
     import contextlib
     import io
     from kaggle_environments import make
     try:
-        ag = SeqAgent(pt)
+        ag = SeqAgent(pt, style=style)
 
         def fn(obs, config):
             return ag(obs, config)

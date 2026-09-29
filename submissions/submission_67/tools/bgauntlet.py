@@ -136,13 +136,16 @@ def worker(jobs, threads, q, init=None):
         import importlib
         mod, fn = init.split(':')
         getattr(importlib.import_module(mod), fn)()
-    import torch
-    torch.set_num_threads(1)
-    # full fp32 on the GPU: TF32 (the default for cudnn conv) flips near-tied argmaxes and thresholds
-    torch.backends.cudnn.allow_tf32 = False
-    torch.backends.cuda.matmul.allow_tf32 = False
+    numpy_mode = bool(os.environ.get('BG_NUMPY'))
+    if not numpy_mode:
+        import torch
+        torch.set_num_threads(1)
+        # full fp32 on the GPU: TF32 (the default for cudnn conv) flips near-tied argmaxes and thresholds
+        torch.backends.cudnn.allow_tf32 = False
+        torch.backends.cuda.matmul.allow_tf32 = False
     sys.path.insert(0, HERE)
-    import train  # noqa: F401  (before any build swaps sys.modules['feat'])
+    if not numpy_mode:
+        import train  # noqa: F401  (before any build swaps sys.modules['feat'])
     todo = list(jobs)
     lock = threading.Lock()
     batcher = Batcher(min(threads, len(todo)))
@@ -165,7 +168,8 @@ def worker(jobs, threads, q, init=None):
 
 def run_jobs(jobs, out, procs, threads, tag='', init=None):
     log = open(out.replace(".jsonl", ".log"), "a", buffering=1)
-    log.write(f"{time.ctime()} start {len(jobs)} jobs, {procs} procs x {threads} threads (batched gpu){tag}\n")
+    backend = 'numpy cpu' if os.environ.get('BG_NUMPY') else 'batched gpu'
+    log.write(f"{time.ctime()} start {len(jobs)} jobs, {procs} procs x {threads} threads ({backend}){tag}\n")
     t0 = time.time(); k = errs = 0
     rows = []
     with mp.Manager() as man, ProcessPoolExecutor(procs) as ex, open(out, "a", buffering=1) as fo:

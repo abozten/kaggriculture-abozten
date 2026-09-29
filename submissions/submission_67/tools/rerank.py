@@ -95,6 +95,37 @@ def report(out):
             print('  %-10s pooled margin %+7.0f   minus %s: %+6.0f +- %5.0f (%d worlds)' %
                   (c, S.mean(me.values()), cands[0], S.mean(d) if d else 0, ci(d), len(d)))
 
+    # Round-robin standings: each played game awards 1 point for a win and 0.5 for a tie.
+    standings = {c: dict(w=0, l=0, t=0, games=0, points=0.0, money=0.0, margin=0.0) for c in cands}
+    for r in rows:
+        for c, side in ((r['a'], 0), (r['b'], 1)):
+            if c not in standings:
+                continue
+            s = standings[c]
+            own, opp = r['m'][side], r['m'][1 - side]
+            s['games'] += 1
+            s['money'] += own
+            s['margin'] += own - opp
+            if own > opp:
+                s['w'] += 1; s['points'] += 1.0
+            elif own < opp:
+                s['l'] += 1
+            else:
+                s['t'] += 1; s['points'] += 0.5
+    ranked = sorted(cands, key=lambda c: (
+        standings[c]['points'] / standings[c]['games'] if standings[c]['games'] else -1,
+        standings[c]['margin'] / standings[c]['games'] if standings[c]['games'] else float('-inf'),
+        standings[c]['money'] / standings[c]['games'] if standings[c]['games'] else float('-inf'),
+    ), reverse=True)
+    print('\nround-robin leaderboard (points: win=1, tie=0.5; ties broken by mean margin, then mean bank)')
+    print('  #  %-24s %7s %9s %10s %10s %10s' % ('candidate', 'W-L-T', 'score%', 'avg bank', 'avg margin', 'games'))
+    for rank, c in enumerate(ranked, 1):
+        s = standings[c]; n = s['games']
+        score = 100.0 * s['points'] / n if n else 0.0
+        print('  %2d %-24s %3d-%3d-%3d %8.1f %10.0f %+10.0f %10d' %
+              (rank, c, s['w'], s['l'], s['t'], score,
+               s['money'] / n if n else 0.0, s['margin'] / n if n else 0.0, n))
+
 
 def main():
     if sys.argv[1] == 'report':

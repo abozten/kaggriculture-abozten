@@ -19,38 +19,35 @@ def code(s):
 
 
 md(r'''
-# Sub 67 sequence BC: CNN vs Transformer on v4 data (data4)
+# Sub 67 ViT clone, round 2: refreshed data4 + M & M & P & Q fine-tune
 
-Same demos (data4 = top-20 teams, 4,890 seat-games; DSM is style 0), same features (`feat.py`), same action heads, and the same hold-out (`ep % 20 == 0`) as `tools/train.py`. Only the policy architecture changes:
+Round 1 (`runs/`): the per-turn transformer trunk `vit` beat the CNN (held-out lu 0.273 vs 0.315; vs v4df 21/24, +$3.5k) and is live on the ladder (ref 56668818). A DSM fine-tune `vit_d` **hurt** it (vs v4df 9/24, −$0.6k), so single-team fine-tunes have to prove themselves in closed loop.
 
-| arm | trunk | a<sub>t-1</sub> | history | question it answers |
-|---|---|---|---|---|
-| `cnn` | CNN 160×8 | – | 1 turn | reproduces v4 (the control) |
-| `cnn_prev` | CNN | ✓ | 1 turn | is the previous action alone enough? |
-| `vit` | transformer over 100 tile tokens | – | 1 turn | does a transformer beat the CNN per turn? |
-| `gru64` | CNN | ✓ | GRU, 64 turns | recurrent history |
-| `tf64` / `tf128` | CNN | ✓ | causal transformer, 64 / 128 turns | transformer history (the proposal) |
-| `tf64_chunk` | CNN | ✓ | causal TF 64 + ACT-style market loss t+1..t+7 | action chunking |
-| `vit_tf64` | ViT | ✓ | causal TF 64 | full transformer |
+This round (`runs2/`):
 
-`cnn_prev` separates "sees a<sub>t-1</sub>" from "sees a long history", so a win for `tf64` over `cnn` isn't only the previous-action feature. Temporal arms train on full 64/128-turn chunks. Evaluation reproduces the agent's sliding window.
+| gauntlet label | model | plays as style | question |
+|---|---|---|---|
+| `vit` | round-1 vit (copied from `runs/vit.pt`) | 0 (DSM) | reference = the submitted agent |
+| `vit@mmpq` | round-1 vit | 2 (MMPQ) | does the MMPQ style slot alone help? (no training) |
+| `vit2` | vit retrained on the refreshed data4 (10,478 seat-games, pulled 2026-09-29) | 0 | does more data help? |
+| `vit2@mmpq` | vit2 | 2 | |
+| `vit2_m` | vit2 fine-tuned on MMPQ rows only (6 epochs, lr/4) | 2 | the fine-tune |
 
-Two scores per arm:
-1. **Teacher-forced** held-out metrics, the same as `train.py` (v4 reference at 12 epochs: lu 0.3207, lm 0.1163, uacc 0.8872, mnz 0.5266, mturn 0.6367).
-2. **Closed-loop** games vs the built `v4f` (and `v2f`) agents over fresh seeds × both seats. **This is the score that decides.** Token accuracy and closed-loop money have disagreed before (v4f matched v2f on held-out metrics but still lost 9/24 to it).
+Opponents: `v4df` (ladder 2740), `v2f`, `v4f`, and `vit` (the live submission's built main.py). Paired deltas are vs `vit`.
+Clears = beats `vit` paired vs v4df and vs the `vit` build by more than the per-world ±.
 
 ### Upload to Google Drive (folder `MyDrive/kagg_s67/`)
 ```
 kagg_s67/
-  data4.zip                 # zip of submissions/submission_67/data4 (the folder itself, 440 MB), or the data4/ folder
-  src/feat.py  src/net.py  src/agent.py            # submissions/submission_67/src
-  opponents/v4f_main.py     # submissions/submission_67/build/v4f/main.py
-  opponents/v2f_main.py     # submissions/submission_67/build/v2f/main.py  (optional)
-  opponents/v4df_main.py    # submissions/submission_67/build/v4df/main.py (ladder best, 2793)
+  data4.zip                 # REPLACE with experiments/sub67_seqbc/kagg_s67/data4.zip (refreshed: 10,478 seat-games, 964 MB)
+  src/                      # unchanged
+  opponents/vit_main.py     # NEW: experiments/sub67_seqbc/kagg_s67/opponents/vit_main.py (the submitted build)
+  opponents/v4df_main.py  v2f_main.py  v4f_main.py   # unchanged
+  runs/vit.pt               # already there from round 1
 ```
-Zipping on Windows: `Compress-Archive submissions\submission_67\data4 data4.zip`. A zip is much faster to copy than 4,895 separate files through the Drive mount.
+The setup cell re-unzips if the VM still holds the old 4,895-file copy, and stops if Drive still has the old zip.
 
-Runtime: pick the RTX PRO 6000 (96 GB) GPU. Everything lives on the GPU (about 9 GB). Checkpoints and results go to `kagg_s67/runs/` every epoch. After a disconnect, re-run all cells: finished arms are skipped and unfinished ones resume from their last epoch.
+Runtime: RTX PRO 6000 (96 GB). Everything lives on the GPU. After a disconnect, re-run all cells: finished arms are skipped, unfinished ones resume from their last epoch, and finished games are skipped.
 ''')
 
 code(r'''
@@ -63,16 +60,21 @@ code(r'''
 # ---- config ----
 DRIVE = '/content/drive/MyDrive/kagg_s67'
 LOCAL = '/content/s67'
-RUNS = DRIVE + '/runs'            # checkpoints / results persist on Drive
+RUNS = DRIVE + '/runs2'           # checkpoints / results persist on Drive (runs2: refreshed data4, clean gauntlet)
+REF_RUNS = DRIVE + '/runs'        # first sweep: its vit.pt (= the submitted s67_vit, ref 56668818) is the reference arm
 
 QUICK = False                     # True: 5% of games, 1 epoch -> end-to-end check in a few minutes
 EPOCHS = 12                       # v4 used 12
 BATCH_TURNS = 1024                # turns per step (temporal arms: 1024 // L chunks of L turns)
-# in order; finished arms (runs/<arm>.json) are skipped. *_d = v4df recipe: fine-tune <arm> on DSM rows (style 0)
-ARMS_TO_RUN = ['cnn', 'vit', 'vit_tf64', 'cnn_d', 'vit_d', 'vit_tf64_d']
+# in order; finished arms (runs2/<arm>.json) are skipped.
+# vit2 = vit on the refreshed data4 (7,597 seat-games); vit2_m = fine-tune vit2 on M & M & P & Q rows (style 2, #1)
+ARMS_TO_RUN = ['vit2', 'vit2_m']
 
-# closed-loop gauntlet (opponents = every kagg_s67/opponents/*_main.py; v4df is the ladder best)
-GAUNTLET_ARMS = ['vit_d', 'vit', 'cnn_d', 'vit_tf64_d']
+# closed-loop gauntlet (opponents = every kagg_s67/opponents/*_main.py: v4df, v2f, v4f, vit = the live submission)
+# (label, arm .pt, style slot the clone plays as): 0 = DSM, 2 = M & M & P & Q
+GAUNTLET_ARMS = [('vit', 'vit', 0), ('vit@mmpq', 'vit', 2),
+                 ('vit2', 'vit2', 0), ('vit2@mmpq', 'vit2', 2), ('vit2_m', 'vit2_m', 2)]
+BASE_ARM = 'vit'                  # paired deltas are vs this label (the submitted model)
 GAUNTLET_SEEDS = 12               # x 2 seats x each opponent
 SEED_BASE = 910001
 if QUICK:
@@ -82,7 +84,8 @@ if QUICK:
 code(r'''
 import os, shutil, subprocess, glob
 os.makedirs(LOCAL, exist_ok=True)
-if not os.path.exists(LOCAL + '/data4/index.jsonl'):
+if len(glob.glob(LOCAL + '/data4/*.npz')) < 10000:                 # missing, or an older (4,895 / 7,600-file) copy
+    shutil.rmtree(LOCAL + '/data4', ignore_errors=True)
     if os.path.exists(DRIVE + '/data4.zip'):
         shutil.copy(DRIVE + '/data4.zip', LOCAL + '/data4.zip')
         subprocess.run(['unzip', '-q', '-o', LOCAL + '/data4.zip', '-d', LOCAL], check=True)
@@ -101,6 +104,7 @@ for k, p in opps.items():
     shutil.copy(p, LOCAL + '/' + os.path.basename(p))
 OPPONENTS = {k: LOCAL + '/' + os.path.basename(p) for k, p in opps.items()}
 print(len(glob.glob(LOCAL + '/data4/*.npz')), 'npz files;', 'opponents:', list(OPPONENTS))
+assert len(glob.glob(LOCAL + '/data4/*.npz')) >= 10000, 'Drive data4.zip is an old one: upload the refreshed zip'
 os.environ['S67_SRC'] = LOCAL + '/src'
 ''')
 
@@ -132,12 +136,17 @@ Each arm prints turns/s after 500 steps. v4 took about 590 s per epoch at batch 
 
 code(r'''
 import pandas as pd
-RESULTS, D_DSM = {}, None
+os.makedirs(RUNS, exist_ok=True)
+if os.path.exists(REF_RUNS + '/vit.pt') and not os.path.exists(RUNS + '/vit.pt'):
+    shutil.copy(REF_RUNS + '/vit.pt', RUNS + '/vit.pt')          # reference arm for the gauntlet
+RESULTS, SUB = {}, {}             # SUB: style-filtered Data per style set (fine-tunes)
 for name in ARMS_TO_RUN:
     c = X.ARMS[name]
-    if c.get('styles') and D_DSM is None and not os.path.exists(f'{RUNS}/{name}.json'):
-        D_DSM = X.Data(LOCAL + '/data4', dev='cuda', styles=set(c['styles']), frac=0.05 if QUICK else 1.0)
-    RESULTS[name] = X.train_arm(D_DSM if c.get('styles') else D, name, c, RUNS, epochs=EPOCHS, batch_turns=BATCH_TURNS)
+    key = tuple(sorted(c.get('styles') or ()))
+    if key and key not in SUB and not os.path.exists(f'{RUNS}/{name}.json'):
+        SUB[key] = X.Data(LOCAL + '/data4', dev='cuda', styles=set(key), frac=0.05 if QUICK else 1.0)
+        print(name, 'fine-tune rows: styles', key, len(SUB[key].train_games), 'train games')
+    RESULTS[name] = X.train_arm(SUB[key] if key else D, name, c, RUNS, epochs=EPOCHS, batch_turns=BATCH_TURNS)
     torch.cuda.empty_cache()
 ''')
 
@@ -145,15 +154,15 @@ code(r'''
 import glob, json
 import pandas as pd
 import matplotlib.pyplot as plt
-res = {os.path.basename(p)[:-5]: json.load(open(p)) for p in sorted(glob.glob(RUNS + '/*.json')) if not p.endswith('gauntlet.json')}
+res = {os.path.basename(p)[:-5]: json.load(open(p)) for p in sorted(glob.glob(RUNS + '/*.json'))}
 V4 = dict(lu=0.3207, lm=0.1163, uacc=0.8872, macc=0.9691, mnz=0.5266, mturn=0.6367)
 tab = pd.DataFrame({k: dict(r['final'], params_M=r['params'] / 1e6, L=r['cfg']['L'], epochs=len(r['hist'])) for k, r in res.items()}).T
-dsm = tab.index.str.endswith('_d')
+dsm = tab.index.map(lambda k: bool(res[k]['cfg'].get('styles')) if k in res else False).astype(bool)
 tab = pd.concat([tab[~dsm], pd.DataFrame([V4], index=['v4 (reference log)'])])
 display(tab.sort_values('lu').style.format('{:.4f}', subset=list(V4)))
 if dsm.any():      # fine-tuned arms: held-out = DSM games only, so compared among themselves (cnn_d ~ v4df)
-    ft = pd.DataFrame({k: dict(r['final'], epochs=len(r['hist'])) for k, r in res.items() if k.endswith('_d')}).T
-    display(ft.sort_values('lu').style.format('{:.4f}', subset=list(V4)).set_caption('DSM fine-tunes (DSM hold-out)'))
+    ft = pd.DataFrame({k: dict(r['final'], epochs=len(r['hist'])) for k, r in res.items() if r['cfg'].get('styles')}).T
+    display(ft.sort_values('lu').style.format('{:.4f}', subset=list(V4)).set_caption('single-team fine-tunes (own-team hold-out)'))
 
 fig, ax = plt.subplots(1, 3, figsize=(16, 4))
 for k, r in res.items():
@@ -168,7 +177,7 @@ plt.tight_layout(); plt.show()
 
 md('''
 ### Closed-loop gauntlet
-Each arm plays the built opponents (`v4f`, `v2f`) on fresh seeds in both seats, using CPU worker processes (torch, 1 thread each). Decoding matches `src/agent.py`: legal-op mask, calibrated market thresholds, same-turn SELL clamp, and the last-day dump. Rows append to `runs/gauntlet.jsonl`, and finished games are skipped on re-run.
+Each arm plays every opponent in `kagg_s67/opponents/` on fresh seeds in both seats, using CPU worker processes (torch, 1 thread each). Decoding matches `src/agent.py`: legal-op mask, calibrated market thresholds, same-turn SELL clamp, and the last-day dump. Rows append to `runs2/gauntlet.jsonl`, and finished games are skipped on re-run.
 
 In a mirror of equal agents, most seat-swapped pairs end with identical money, so count **worlds** (seeds), not games, when reading the ±.
 ''')
@@ -182,10 +191,12 @@ if os.path.exists(GA):
         r = json.loads(l)
         if 'error' not in r:
             done.add((r['arm'], r['opp'], r['seed'], r['seat']))
-arms = [a for a in GAUNTLET_ARMS if os.path.exists(f'{RUNS}/{a}.pt')]
+arms = [(lab, a, st) for lab, a, st in GAUNTLET_ARMS if os.path.exists(f'{RUNS}/{a}.pt')]
+print('arms', [a[0] for a in arms], 'missing', [a[0] for a in GAUNTLET_ARMS if a not in arms])
 seeds = [SEED_BASE + 104729 * i for i in range(GAUNTLET_SEEDS)]
-jobs = [(a, f'{RUNS}/{a}.pt', o, p, s, seat) for a in arms for o, p in OPPONENTS.items() for s in seeds for seat in (0, 1)
-        if (a, o, s, seat) not in done]
+# opponent-major within each seed block: every arm has v4df results first, so a partial run is already comparable
+jobs = [(lab, f'{RUNS}/{a}.pt', o, p, s, seat, st) for o, p in sorted(OPPONENTS.items(), key=lambda kv: kv[0] != 'v4df')
+        for lab, a, st in arms for s in seeds for seat in (0, 1) if (lab, o, s, seat) not in done]
 nproc = max(1, min(len(jobs), (os.cpu_count() or 2) - 1, 32))
 print(len(jobs), 'games to play on', nproc, 'processes')
 t0 = time.time()
@@ -211,13 +222,16 @@ for (a, o), d in g.groupby(['arm', 'opp']):
     w = d.groupby('seed')['margin'].mean()           # per world (both seats averaged)
     out.append(dict(arm=a, opp=o, games=len(d), wins=d['win'].sum(), win_pct=100 * d['win'].mean(),
                     margin=d['margin'].mean(), se_world=w.std(ddof=1) / np.sqrt(len(w)) if len(w) > 1 else np.nan,
-                    own=d['me'].mean(), agent_errors=d['errors'].sum()))
+                    own=d['me'].mean(), opp_own=d['them'].mean(), agent_errors=d['errors'].sum(),
+                    opp_errors=d['opp_errors'].sum(), ms_max=d['ms_max'].max()))
 summary = pd.DataFrame(out).sort_values(['opp', 'margin'], ascending=[True, False])
-display(summary.style.format({'win_pct': '{:.0f}', 'margin': '{:+,.0f}', 'se_world': '{:,.0f}', 'own': '{:,.0f}'}))
+display(summary.style.format({'win_pct': '{:.0f}', 'margin': '{:+,.0f}', 'se_world': '{:,.0f}', 'own': '{:,.0f}',
+                              'opp_own': '{:,.0f}', 'ms_max': '{:.0f}'}))
+# sanity: opponents must finish near $100k; ~$20 means they starved (timeouts), and the run is invalid
 summary.to_csv(RUNS + '/gauntlet_summary.csv', index=False)
 
 # paired vs the CNN control (cnn_d = the v4df recipe, else cnn): same opponent, seed and seat
-BASE = next((b for b in ('cnn_d', 'cnn') if b in set(g['arm'])), None)
+BASE = BASE_ARM if BASE_ARM in set(g['arm']) else None
 if BASE:
     base = g[g.arm == BASE].set_index(['opp', 'seed', 'seat'])['margin']
     pr = []
@@ -232,10 +246,9 @@ if BASE:
 
 md('''
 ### Reading the result / next steps
-- **The `cnn` control must land near v4**: held-out lu ≈ 0.32, and roughly even vs `v4f` in closed loop. If it doesn't, the pipeline is off, so fix that before reading the other arms.
-- A history arm counts only if it beats both `cnn` **and** `cnn_prev` in closed loop by more than the per-world ±. Held-out lu alone doesn't decide.
-- If a temporal arm wins, confirm it on a larger seed block (set `GAUNTLET_SEEDS = 48` and a new `SEED_BASE`), then port it to numpy for Kaggle, as `src/net.py` did for the CNN. The agent state is the last L turn summaries, which is cheap at inference: one trunk pass plus an L ≤ 128 token causal pass per turn.
-- Download `runs/` (the `*.pt` files hold cfg, tau and weights) to bring the winner home.
+- Opponents must finish near $100k (`opp_own`). About $20 means they starved on timeouts, and the run is invalid.
+- An arm **clears** if it beats `vit` paired vs `v4df` and vs the `vit` build by more than the per-world ±, without losing to v2f/v4f. Held-out lu alone doesn't decide: `vit_d` had the best lu and the worst games.
+- Bring `runs2/<winner>.pt` home. `experiments/sub67_seqbc/build_vit.py NAME PT STYLE` builds the Kaggle main.py (STYLE 0 for DSM-style labels, 2 for `@mmpq` / `vit2_m`).
 ''')
 
 nb = dict(cells=cells, metadata=dict(accelerator='GPU', colab=dict(provenance=[], gpuType='RTX_PRO_6000'),

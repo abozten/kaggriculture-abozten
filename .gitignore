@@ -45,3 +45,4 @@ submissions/submission_66/build/*
 experiments/akamai6coremachine/*
 *.ckpt
 *.csv
+main.py

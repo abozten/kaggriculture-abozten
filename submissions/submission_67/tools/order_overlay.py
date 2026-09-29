@@ -14,7 +14,7 @@ _ob_item = {v: i for i, v in enumerate(
 def _ob_predict(x):
     x = _ob_np.maximum(0, x @ _ob_w['layers.0.weight'].T + _ob_w['layers.0.bias'])
     x = _ob_np.maximum(0, x @ _ob_w['layers.2.weight'].T + _ob_w['layers.2.bias'])
-    z = float(x @ _ob_w['layers.4.weight'].T + _ob_w['layers.4.bias'])
+    z = float((x @ _ob_w['layers.4.weight'].T + _ob_w['layers.4.bias']).item())
     return 1 / (1 + _ob_np.exp(-_ob_np.clip(z, -30, 30)))
 
 
