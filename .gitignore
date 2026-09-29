@@ -43,3 +43,5 @@ submissions/submission_66/build/*
 *out
 *gpu
 experiments/akamai6coremachine/*
+*.ckpt
+*.csv
