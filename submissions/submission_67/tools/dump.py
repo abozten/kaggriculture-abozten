@@ -40,10 +40,11 @@ def plan_dsm(tape, subs):
 
 
 def plan_teams(tape, top):
-    """v4: style = leaderboard rank (DSM 0); DSM tapes also give top-team opponent seats (matched by team name)"""
-    names = {d['name']: d['rank'] for d in top.values()}
+    """v4: stable team style slot (DSM 0); DSM tapes also give top-team opponent seats."""
+    names = {d['name']: d.get('style', d['rank']) for d in top.values()}
     if 'team_seats' in tape:
-        return [(int(s), top[str(t)]['rank']) for s, t in tape['team_seats'].items() if str(t) in top]
+        return [(int(s), top[str(t)].get('style', top[str(t)]['rank']))
+                for s, t in tape['team_seats'].items() if str(t) in top]
     seats = tape['dsm_seat'] if isinstance(tape['dsm_seat'], list) else [tape['dsm_seat']]
     out = [(s, 0) for s in seats]
     for s in (0, 1):

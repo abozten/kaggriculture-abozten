@@ -165,29 +165,34 @@ def play(job, batcher):
 _LOAD = threading.Lock()
 
 
-def worker_main(wid, conn, job_q, res_q, threads):
-    sys.stdout = sys.stderr = open(os.devnull, 'w')
-    crn_patch()
-    batcher = RemoteBatcher(conn)
+def worker_main(wid, conn, job_q, res_q, threads, errlog=None):
+    sys.stdout = open(os.devnull, 'w')
+    sys.stderr = open(errlog, 'a', buffering=1) if errlog else sys.stdout
+    try:
+        crn_patch()
+        batcher = RemoteBatcher(conn)
 
-    def run():
-        while True:
-            job = job_q.get()
-            if job is None:
-                break
-            batcher.join()
-            try:
-                r = play(job, batcher)
-            except Exception:
-                r = dict(job, error=traceback.format_exc()[-1500:])
-            batcher.leave()
-            res_q.put(r)
+        def run():
+            while True:
+                job = job_q.get()
+                if job is None:
+                    break
+                batcher.join()
+                try:
+                    r = play(job, batcher)
+                except Exception:
+                    r = dict(job, error=traceback.format_exc()[-1500:])
+                batcher.leave()
+                res_q.put(r)
 
-    ts = [threading.Thread(target=run, daemon=True) for _ in range(threads)]
-    for t in ts:
-        t.start()
-    for t in ts:
-        t.join()
+        ts = [threading.Thread(target=run, daemon=True) for _ in range(threads)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+    except BaseException:
+        sys.stderr.write('%s worker %d died\n%s\n' % (time.ctime(), wid, traceback.format_exc()))
+        raise
 
 
 # ============================================================ server side
@@ -418,7 +423,7 @@ class Server:
                 self.opt.zero_grad(); loss.backward()
                 torch.nn.utils.clip_grad_norm_(self.pol.net.parameters(), 1.0)
                 self.opt.step()
-                kls.append(float((LP[j] - lp).mean()))
+                kls.append(float((LP[j] - lp.detach()).mean()))
             info['approx_kl_ep%d' % ep] = round(float(np.mean(kls)), 5)
             if np.mean(kls) > target_kl:
                 break
@@ -453,15 +458,36 @@ def job_stream(start_group, k=K_GROUP):
         g += 1
 
 
-def serve(srv, jobs_iter, n_workers, threads, until, on_group, max_groups=None, log=None):
+GROUP_TIMEOUT = 1200     # s: a group whose games died with a worker is dropped
+
+
+def serve(srv, jobs_iter, n_workers, threads, until, on_group, max_groups=None, log=None, run_dir=None):
     ctx = mp.get_context('spawn')
     job_q, res_q = ctx.Queue(), ctx.Queue()
-    conns, procs = [], []
-    for w in range(n_workers):
+    conns, procs = [None] * n_workers, [None] * n_workers
+
+    def spawn(w):
         a, b = ctx.Pipe()
-        p = ctx.Process(target=worker_main, args=(w, b, job_q, res_q, threads), daemon=True)
+        err = os.path.join(run_dir, 'worker%d.err' % w) if run_dir else None
+        p = ctx.Process(target=worker_main, args=(w, b, job_q, res_q, threads, err), daemon=True)
         p.start()
-        conns.append(a); procs.append(p)
+        conns[w], procs[w] = a, p
+
+    def dead(c, e):
+        """a worker's pipe broke: its games are lost (their groups time out); start a replacement"""
+        w = conns.index(c)
+        if log:
+            log.write('%s worker %d pipe error %r (exitcode %s); respawning\n' % (time.ctime(), w, e, procs[w].exitcode))
+        try:
+            c.close()
+        except Exception:
+            pass
+        if procs[w].is_alive():
+            procs[w].kill()
+        spawn(w)
+
+    for w in range(n_workers):
+        spawn(w)
     inflight = {}
     issued = 0
     target_inflight = n_workers * threads + 2 * K_GROUP
@@ -473,36 +499,63 @@ def serve(srv, jobs_iter, n_workers, threads, until, on_group, max_groups=None, 
             if max_groups is not None and issued >= max_groups:
                 stop_issuing = True; break
             grp = next(jobs_iter)
-            inflight[grp[0]['group']] = dict(todo={j['gid'] for j in grp}, done=[])
+            inflight[grp[0]['group']] = dict(todo={j['gid'] for j in grp}, done=[], t0=time.time())
             for j in grp:
                 job_q.put(j)
             issued += 1
     top_up()
+    last_sweep = time.time()
     while True:
-        ready = mp_wait(conns, timeout=0.05)
+        try:
+            ready = mp_wait(conns, timeout=0.05)
+        except OSError:
+            ready = list(conns)
         if ready:
             time.sleep(0.001)                   # let the other workers' rounds land for one bigger batch
-            ready = [c for c in conns if c.poll()]
             reqs, owners = [], []
-            for c in ready:
-                rs = c.recv()
+            for c in list(conns):
+                try:
+                    if not c.poll():
+                        continue
+                    rs = c.recv()
+                except (EOFError, OSError) as e:
+                    dead(c, e); continue
                 owners.append((c, len(rs))); reqs += rs
-            ti = time.time()
-            outs = srv.infer(reqs)
-            srv.busy += time.time() - ti; srv.calls += 1; srv.nreq += len(reqs)
-            o = 0
-            for c, n in owners:
-                c.send(outs[o:o + n]); o += n
+            if reqs:
+                ti = time.time()
+                outs = srv.infer(reqs)
+                srv.busy += time.time() - ti; srv.calls += 1; srv.nreq += len(reqs)
+                o = 0
+                for c, n in owners:
+                    try:
+                        c.send(outs[o:o + n])
+                    except (EOFError, OSError) as e:
+                        dead(c, e)
+                    o += n
         while True:
             try:
                 r = res_q.get_nowait()
             except queue.Empty:
                 break
-            g = inflight[r['group']]
+            g = inflight.get(r['group'])
+            if g is None:                       # its group already timed out
+                srv.traj.pop(r['gid'], None)
+                continue
             g['todo'].discard(r['gid']); g['done'].append(r)
             if not g['todo']:
                 del inflight[r['group']]
                 on_group(g['done'])
+        if time.time() - last_sweep > 60:
+            last_sweep = time.time()
+            for k in [k for k, g in inflight.items() if time.time() - g['t0'] > GROUP_TIMEOUT]:
+                g = inflight.pop(k)
+                for e in g['done']:
+                    srv.traj.pop(e['gid'], None)
+                for gid in g['todo']:
+                    srv.traj.pop(gid, None)
+                if log:
+                    log.write('%s group %s timed out (%d/%d done), dropped\n' % (time.ctime(), k, len(g['done']),
+                                                                               len(g['done']) + len(g['todo'])))
         if time.time() > until:
             stop_issuing = True
         top_up()
@@ -560,7 +613,7 @@ def train(run, hours, workers, threads, groups_per_update=24):
             buf.clear()
 
     start_group = srv.it * groups_per_update + 1000 * int(time.time()) % 10 ** 7   # fresh seeds after a resume
-    serve(srv, job_stream(start_group), workers, threads, time.time() + hours * 3600, on_group)
+    serve(srv, job_stream(start_group), workers, threads, time.time() + hours * 3600, on_group, log=log, run_dir=run)
     log.write('%s done it=%d\n' % (time.ctime(), srv.it))
 
 
