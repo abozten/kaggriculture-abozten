@@ -14,6 +14,8 @@ import torch
 import train  # Import before agent builds replace sys.modules['feat'].
 import bgauntlet as BG
 
+BG._tx()  # the ViT builds' torch net, also before the builds' feat swap
+
 
 def main():
     out, cands, opps, n = sys.argv[1], sys.argv[2].split(','), sys.argv[3].split(','), int(sys.argv[4])

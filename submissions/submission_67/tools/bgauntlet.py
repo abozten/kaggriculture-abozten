@@ -32,10 +32,53 @@ _NETS = {}
 _LOAD = threading.Lock()     # builds register their own feat / net modules while exec'ing: load one at a time
 
 
+def _tx():
+    """experiments/sub67_seqbc/s67tx (the ViT builds' torch CloneNet), on sub 67's own feat"""
+    os.environ.setdefault('S67_SRC', os.path.join(S67, 'src'))
+    sys.path.insert(0, os.path.join(ROOT, 'experiments', 'sub67_seqbc'))
+    import s67tx
+    return s67tx
+
+
+class _Vit:
+    """s67tx.CloneNet ('vit' arm, no history) behind train.Net's trunk / units_logits / market_logits calls"""
+
+    def __init__(self, W):
+        import torch
+        heads = int(np.asarray(W.pop('heads', 8)))
+        layers = len({k.split('.')[3] for k in W if k.startswith('trunk.enc.layers.')})
+        c = dict(trunk='vit', d=W['trunk.pos'].shape[-1], layers=layers, heads=heads, prev=0, temporal='none', L=1)
+        self.net = _tx().CloneNet(c, W['trunk.gproj.weight'].shape[1])
+        self.net.load_state_dict({k: torch.from_numpy(np.asarray(v, np.float32)) for k, v in W.items()})
+
+    def to(self, dev):
+        self.net.to(dev)
+        return self
+
+    def eval(self):
+        self.net.eval()
+        return self
+
+    def trunk(self, grid, glob):
+        h, pooled, hmax, gp = self.net.trunk(grid, glob)
+        self.hmax = hmax                                # tiles.amax(1), which h.amax((2, 3)) also gives
+        return h, pooled, gp
+
+    def units_logits(self, h, pooled, gp, ut, units):
+        ul, self.ml, _ = self.net.heads(h, pooled, self.hmax, gp, None, ut, units, None)   # one pass gives both heads
+        return ul
+
+    def market_logits(self, h, pooled, gp):
+        return self.ml                                  # Batcher._run calls units_logits first
+
+
 def _net(name, weights):
-    """train.Net on the GPU with the build's weights (float16-rounded, as the build embeds them)"""
+    """train.Net (or the s67tx ViT) on the GPU with the build's weights (float16-rounded, as the build embeds them)"""
     if name not in _NETS:
         import torch
+        if 'trunk.pos' in weights:
+            _NETS[name] = _Vit(dict(weights)).to('cuda').eval()
+            return _NETS[name]
         sys.path.insert(0, HERE)
         import train as T
         W = {k: torch.from_numpy(np.asarray(v, np.float32)) for k, v in weights.items()}
@@ -146,6 +189,7 @@ def worker(jobs, threads, q, init=None):
     sys.path.insert(0, HERE)
     if not numpy_mode:
         import train  # noqa: F401  (before any build swaps sys.modules['feat'])
+        _tx()         # the ViT builds' torch net, same reason
     todo = list(jobs)
     lock = threading.Lock()
     batcher = Batcher(min(threads, len(todo)))
