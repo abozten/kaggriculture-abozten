@@ -2,14 +2,25 @@
 import hashlib
 import json
 from pathlib import Path
+import sys
+import textwrap
 import zipfile
 
 HERE = Path(__file__).resolve().parent
 cells = []
+# `python build_notebook.py latest`: worker_hybrid (+ fine-tune of the live whyb) on data6_latest.zip
+# (experiments/sub67_latestbc/make_latest.py), which carries its own opponents/ and init/. Games are off:
+# evaluate the exported packages locally with submissions/submission_67/tools/bgauntlet.py.
+LATEST = len(sys.argv) > 1 and sys.argv[1] == 'latest'
 
 
 def md(text):
     cells.append(dict(cell_type='markdown', metadata={}, source=text.strip().splitlines(True)))
+
+
+def guarded(text):
+    """notebook cell that runs only when RUN_GAMES is set"""
+    return "if not RUN_GAMES:\n    print('Games skipped (RUN_GAMES=False)')\nelse:\n" + textwrap.indent(text.strip(), '    ')
 
 
 def code(text, hidden=False):
@@ -17,6 +28,16 @@ def code(text, hidden=False):
                       execution_count=None, outputs=[], source=text.strip().splitlines(True)))
 
 
+if LATEST:
+    md('''# Sub 67: worker_hybrid on the latest agents (data6_latest)
+
+Upload `submissions/submission_67/data6_latest.zip` to `MyDrive/kagg_s67/`. It contains the data, the
+whyb / vit2 opponent packages and the live worker_hybrid checkpoint for the fine-tune arm.
+Select an **A100 and high RAM**, then Run all. Two arms: `worker_hybrid` from scratch (12 epochs) and
+`worker_hybrid_ft` (the live worker_hybrid, 4 more epochs at lr / 4). Each is exported to play the DSM slot
+(style 0 = DSM's current submissions) and the M & M & P & Q slot (style 1), each with its own calibration.
+Games are skipped here: download `review_results.zip` and run the fast local gauntlet.
+''')
 md('''# Sub 67: worker-token and hybrid ViT sweep
 
 Five matched behavioral-cloning arms: tile-only ViT, worker-token ViT, CNN-stem tile ViT,
@@ -55,10 +76,22 @@ DEV_SEEDS = 8           # both seats, every opponent
 HOLDOUT_SEEDS = 16      # disjoint from training seeds and development
 RUN_HOLDOUT = True      # automatically evaluate the development finalist, control and frozen reference
 TARGET_STYLE = 0       # DSM; calibration/reporting both use this style
+DATA_ZIP = 'data4.zip'
+OPPONENT_NAMES = ['v4df', 'v2f', 'v4f', 'vit']   # from the archive's opponents/ if present, else DRIVE_INPUT/opponents
+RUN_GAMES = True        # False: train + export only (evaluate the packages elsewhere)
+PLAY_STYLES = [TARGET_STYLE]   # extra entries export additional packages playing that style slot
 if QUICK:
     EPOCHS, DEV_SEEDS, HOLDOUT_SEEDS = 1, 1, 2
     RUN_TAG += '_quick'
-''')
+''' + ("""
+# latest-agents run (data6_latest.zip from experiments/sub67_latestbc/make_latest.py)
+RUN_TAG = 'latest_v1' + ('_quick' if QUICK else '')
+DATA_ZIP = 'data6_latest.zip'
+ARMS_TO_RUN = ['worker_hybrid', 'worker_hybrid_ft']
+OPPONENT_NAMES = ['whyb', 'vit2']
+RUN_GAMES = False
+PLAY_STYLES = [0, 1]    # DSM slot (current DSM), M & M & P & Q slot
+""" if LATEST else ''))
 code('''import sys
 subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q',
                        'kaggle-environments==1.32.7', 'threadpoolctl', 'pandas', 'matplotlib'])
@@ -102,9 +135,9 @@ torch.backends.cuda.matmul.allow_tf32 = False
 torch.backends.cudnn.allow_tf32 = False
 torch.backends.cudnn.benchmark = False
 
-archive = Path(DRIVE_INPUT) / 'data4.zip'
+archive = Path(DRIVE_INPUT) / DATA_ZIP
 assert archive.is_file(), f'Missing existing input: {archive}'
-print('Fingerprinting data4.zip (one sequential read from Drive)...', flush=True)
+print(f'Fingerprinting {DATA_ZIP} (one sequential read from Drive)...', flush=True)
 data_sha = X.digest(archive)
 cache = Path(LOCAL) / 'data' / data_sha[:16]
 marker = cache / 'verified_archive.json'
@@ -135,8 +168,10 @@ assert actual_files == expected_files, 'Indexed NPZ files and archive contents d
 print('Snapshot:', data_sha[:16], len(index), 'seat-games,', len({m['style'] for m in index.values()}), 'styles')
 
 OPPONENTS = {}
-for name in ('v4df', 'v2f', 'v4f', 'vit'):
-    source = Path(DRIVE_INPUT) / 'opponents' / (name + '_main.py')
+for name in OPPONENT_NAMES:
+    source = cache / 'opponents' / (name + '_main.py')
+    if not source.is_file():
+        source = Path(DRIVE_INPUT) / 'opponents' / (name + '_main.py')
     assert source.is_file(), f'Missing existing opponent: {source}'
     target = Path(LOCAL) / 'opponents' / source.name
     target.parent.mkdir(exist_ok=True)
@@ -146,7 +181,11 @@ for name in ('v4df', 'v2f', 'v4f', 'vit'):
 RUNS = str(Path(DRIVE_INPUT) / 'runs_entitybc' / RUN_TAG / data_sha[:16])
 Path(RUNS).mkdir(parents=True, exist_ok=True)
 CONFIGS = {name: dict(X.ARMS[name], style=TARGET_STYLE) for name in ARMS_TO_RUN}
-assert 'tile_vit' in CONFIGS, 'Keep the matched control'
+assert 'tile_vit' in CONFIGS or not RUN_GAMES, 'Keep the matched control'
+for name, c in CONFIGS.items():
+    if name.endswith('_ft'):
+        c['init'] = str(cache / 'init' / 'worker_hybrid.pt')
+        assert Path(c['init']).is_file(), 'fine-tune arm needs init/worker_hybrid.pt in the archive'
 if QUICK:
     CONFIGS = {name: dict(c, d=32 if name != 'worker_small' else 16, layers=1, heads=4)
                for name, c in CONFIGS.items()}
@@ -159,7 +198,7 @@ X.guard_manifest(Path(RUNS) / 'sweep.manifest.json', dict(provenance=PROVENANCE,
                   configs=CONFIGS, epochs=EPOCHS, batch=BATCH_TURNS, dev_seeds=DEV_SEEDS,
                   holdout_seeds=HOLDOUT_SEEDS, opponents={k: X.digest(v) for k, v in OPPONENTS.items()}))
 print('Results:', RUNS, '\\nBatch:', BATCH_TURNS, 'host grid:', HOST_GRID,
-      '\\nAll five arms are separate from previous runs and frozen submissions.')
+      '\\nArms:', list(CONFIGS))
 ''')
 md('''Training uses all styles on episodes where `ep % 20 != 0`. DSM calibration uses `ep % 40 == 0`;
 DSM replay validation uses `ep % 40 == 20`. Both seats of an episode stay together.
@@ -210,8 +249,20 @@ for name in CONFIGS:
     shutil.copyfile(path, saved)
     CANDIDATES[name] = path
     print(name, PARITY[name], flush=True)
+    for style in PLAY_STYLES:
+        if style == TARGET_STYLE:
+            continue
+        variant = f'{name}_s{style}'
+        cal = X.restyle(pt, D, style, Path(RUNS) / (variant + '.pt'), batch=BATCH_TURNS)
+        vpath = X.export(Path(RUNS) / (variant + '.pt'), Path(LOCAL) / 'packages' / variant / 'main.py')
+        saved = Path(RUNS) / 'packages' / variant / 'main.py'
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(vpath, saved)
+        CANDIDATES[variant] = vpath
+        print(variant, 'calibration', cal, flush=True)
 X.atomic_json(Path(RUNS) / 'parity.json', PARITY)
-CANDIDATES['frozen_vit'] = OPPONENTS['vit']
+if 'vit' in OPPONENTS:
+    CANDIDATES['frozen_vit'] = OPPONENTS['vit']
 # Release training tensors before CPU evaluation.
 del D
 import gc
@@ -224,7 +275,7 @@ The one-second action budget is retained; CPU contention and real Kaggle hardwar
 
 Uncertainty is bootstrapped over **seeds**. Both seats are averaged, and the pooled result clusters all opponents
 sharing a seed. Incomplete pairs are excluded and marked incomplete. These are development comparisons, not promotion evidence.''')
-code('''import pandas as pd
+code(guarded('''import pandas as pd
 excluded = {int(m['seed']) for m in index.values()}
 # Exclude the earlier sequence-BC development schedule as well.
 excluded.update(910001 + 104729 * i for i in range(12))
@@ -237,12 +288,12 @@ G.run(DEV, CANDIDATES, OPPONENTS, dev_seeds, workers)
 dev_summary = G.summarize(DEV, expected_seeds=dev_seeds, expected_arms=CANDIDATES, expected_opps=OPPONENTS)
 display(pd.DataFrame(dev_summary['marginal']))
 display(pd.DataFrame(dev_summary['paired']))
-''')
+'''))
 md('''The next cell freezes the best complete experimental development arm by pooled paired margin.
 It then tests that finalist, the matched control and frozen reference on disjoint holdout seeds. It does not
 retune the architecture or thresholds from holdout results. If every experimental arm loses in development,
 the selected least-bad arm is still explicitly experimental. There is no automatic promotion.''')
-code('''eligible = dict(dev_summary, paired=[r for r in dev_summary['paired'] if r['arm'] in CONFIGS])
+code(guarded('''eligible = dict(dev_summary, paired=[r for r in dev_summary['paired'] if r['arm'] in CONFIGS])
 finalist = G.select_finalist(eligible)
 selection = dict(finalist=finalist, baseline='tile_vit', development_sha256=X.digest(DEV),
                  packages={k: X.digest(v) for k, v in CANDIDATES.items()},
@@ -266,16 +317,15 @@ if RUN_HOLDOUT:
     display(pd.DataFrame(frozen_comparison['paired']))
 else:
     print('Holdout disabled: development results only.')
-''')
+'''))
 code('''# Small downloadable report archive. Large training checkpoints remain on Drive.
 report_zip = Path(RUNS) / 'review_results.zip'
 with zipfile.ZipFile(report_zip, 'w', zipfile.ZIP_DEFLATED) as z:
     for p in sorted(Path(RUNS).glob('*')):
         if p.suffix in ('.json', '.jsonl', '.log'):
             z.write(p, p.name)
-    for name in ('tile_vit', finalist):
-        p = Path(RUNS) / 'packages' / name / 'main.py'
-        z.write(p, f'packages/{name}/main.py')
+    for p in sorted((Path(RUNS) / 'packages').glob('*/main.py')):
+        z.write(p, f'packages/{p.parent.name}/main.py')
 print('Reports:', report_zip)
 print('Checkpoints and every package:', RUNS)
 print('Status: experimental, not promoted. Inspect complete paired margins, intervals, failures and runtime before use.')
@@ -286,9 +336,9 @@ files.download(str(report_zip))
 nb = dict(cells=cells, metadata=dict(accelerator='GPU', colab=dict(provenance=[], gpuType='A100'),
                                    kernelspec=dict(display_name='Python 3', name='python3'),
                                    language_info=dict(name='python')), nbformat=4, nbformat_minor=0)
-path = HERE / 'sub67_worker_vit_colab.ipynb'
+path = HERE / ('sub67_latest_colab.ipynb' if LATEST else 'sub67_worker_vit_colab.ipynb')
 path.write_text(json.dumps(nb, indent=1, ensure_ascii=False), encoding='utf-8')
-bundle = HERE / 'sub67_worker_vit_bundle.zip'
+bundle = HERE / ('sub67_latest_bundle.zip' if LATEST else 'sub67_worker_vit_bundle.zip')
 names = list(sources) + ['build_notebook.py', path.name, 'README.md', 'VALIDATION.md', 'smoke_test.py', 'smoke_notebook.py']
 with zipfile.ZipFile(bundle, 'w', zipfile.ZIP_DEFLATED) as z:
     for name in names:

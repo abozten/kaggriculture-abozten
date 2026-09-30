@@ -25,6 +25,8 @@ ARMS = {'tile_vit': dict(DEFAULT, entities=False),
         'tile_hybrid': dict(DEFAULT, entities=False, hybrid=True),
         'worker_hybrid': dict(DEFAULT, entities=True, hybrid=True),
         'worker_small': dict(DEFAULT, entities=True, d=128, layers=4, heads=4)}
+# Fine-tune of the live worker_hybrid (upload 56702236): `init` is set to the parent .pt path by the caller.
+ARMS['worker_hybrid_ft'] = dict(ARMS['worker_hybrid'], lr=DEFAULT['lr'] / 4, epochs=4)
 
 
 def digest(path):
@@ -180,6 +182,7 @@ def evaluate(net, d, cfg, batch, calibration=False):
 
 
 def train(d, name, cfg, out, provenance, epochs=12, batch=256, log_every=100):
+    epochs = cfg.get('epochs', epochs)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     manifest = dict(provenance=provenance, cfg=cfg, epochs=epochs, batch=batch, ng=d.NG,
@@ -210,6 +213,9 @@ def train(d, name, cfg, out, provenance, epochs=12, batch=256, log_every=100):
         scaler.load_state_dict(ck['scaler'])
         history, start = ck['hist'], ck['epoch'] + 1
         say(f'{name}: resume at epoch {start}')
+    elif cfg.get('init'):
+        net.load_state_dict(torch.load(cfg['init'], map_location=d.dev, weights_only=False)['net'])
+        say(f'{name}: init from {cfg["init"]}')
     precision = str(amp_dtype(d.dev)) if str(d.dev).startswith('cuda') else 'float32 (CPU)'
     say(f'{name}: {sum(p.numel() for p in net.parameters()):,} allocated parameters; {count:,} training turns; precision {precision}')
     for epoch in range(start, epochs):
@@ -249,6 +255,23 @@ def train(d, name, cfg, out, provenance, epochs=12, batch=256, log_every=100):
     atomic_json(result_path, result)
     log.close()
     return result
+
+
+def restyle(pt, d, style, output, batch=256):
+    """copy of a finished .pt that plays `style`, with market thresholds calibrated on that style's calibration games"""
+    blob = torch.load(pt, map_location=d.dev, weights_only=False)
+    cfg = dict(blob['cfg'], style=style)
+    net = Model(blob['cfg'], blob['ng']).to(d.dev)
+    net.load_state_dict(blob['net'])
+    old = d.cal_games
+    try:
+        d.cal_games = [(m['r0'], m['n']) for m in d.metadata if m['ep'] % 40 == 0 and m['style'] == style]
+        assert d.cal_games, f'no calibration games for style {style}'
+        cal_ev, p, t = evaluate(net, d, cfg, batch, calibration=True)
+    finally:
+        d.cal_games = old
+    atomic_torch(output, dict(blob, cfg=cfg, tau=B.calibrate(p, t)))
+    return cal_ev
 
 
 def export(pt, output, src=None, half=True):

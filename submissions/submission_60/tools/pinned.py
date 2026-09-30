@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Replay a recorded world with one seat pinned to its recorded actions, and our agent in the other.
+SLOW: runs the clone nets in numpy on CPU, ~95 s per game (200 games ~45 min on 11 procs). For sub 67 builds use
+submissions/submission_67/tools/bpin.py instead: same pinning inside bgauntlet's batched GPU workers, 8 games in 32 s
+(parity with the record 6/8; misses are the usual torch-vs-numpy near-tie flips, so compare variants to a batched control).
 
     python submissions/submission_60/tools/pinned.py EP VARIANT [VARIANT ...]     (sub 58 official episodes)
 
