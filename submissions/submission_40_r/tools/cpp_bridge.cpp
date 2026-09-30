@@ -75,6 +75,30 @@ static void farm_json(std::ostringstream& out, const Farm& f) {
     out << "]}";
 }
 
+static bool same_tile_state(const Tile& a, const Tile& b) {
+    return a.kind==b.kind && a.what==b.what && a.has_animal==b.has_animal &&
+        a.watered_today==b.watered_today && a.fed_today==b.fed_today &&
+        a.cared_today==b.cared_today && a.fertilizer_available==b.fertilizer_available &&
+        a.consecutive_dry==b.consecutive_dry && a.yield_units==b.yield_units &&
+        a.pending_care_bonus==b.pending_care_bonus && a.planted_day==b.planted_day &&
+        a.max_lifespan_step==b.max_lifespan_step && a.fertilized_until_day==b.fertilized_until_day;
+}
+
+static bool same_unit_state(const Farm& a, const Farm& b) {
+    if (a.n_units!=b.n_units || a.hires_today!=b.hires_today) return false;
+    for (int y=0;y<BOARD;y++) for (int x=0;x<BOARD;x++)
+        if (!same_tile_state(a.tiles[y][x],b.tiles[y][x])) return false;
+    for (int u=0;u<a.n_units;u++) {
+        if (a.pos_x[u]!=b.pos_x[u] || a.pos_y[u]!=b.pos_y[u] ||
+            a.inv_nkeys[u]!=b.inv_nkeys[u]) return false;
+        for (int i=0;i<N_ITEMS;i++) if (a.inv[u][i]!=b.inv[u][i]) return false;
+        for (int k=0;k<a.inv_nkeys[u];k++) if (a.inv_keys[u][k]!=b.inv_keys[u][k]) return false;
+    }
+    for (int i=0;i<N_ITEMS;i++) if (a.shed[i]!=b.shed[i]) return false;
+    for (int i=0;i<N_CROPS;i++) if (a.seeds[i]!=b.seeds[i]) return false;
+    return true;
+}
+
 extern "C" {
 __declspec(dllexport) Bridge* bridge_create(uint64_t seed) {return new Bridge(seed);}
 __declspec(dllexport) void bridge_destroy(Bridge* p) {delete p;}
@@ -154,6 +178,130 @@ __declspec(dllexport) const char* bridge_observe(Bridge* p,int seat) {
     for(int i=0;i<st.n_shops;i++){if(i)out<<',';out<<'"'<<SHOPS[st.shops[i]]<<'"';}
     out << "]}}";
     p->buffer=out.str();return p->buffer.c_str();
+}
+// Direct Sub 67 v4 feature export (14x10x10 grid, 184 globals, 15 unit ints).
+// This avoids serializing/parsing a full observation for every replay turn.
+__declspec(dllexport) void bridge_encode(Bridge* p,int seat,int style,int8_t* grid,
+                                         float* glob,int16_t* units,int* n_units) {
+    const State& st=p->sim.st;
+    const Farm& farm=st.farms[seat];
+    const Farm& opp=st.farms[1-seat];
+    std::fill(grid,grid+14*100,0);
+    std::fill(glob,glob+184,0.0f);
+    auto setg=[&](int c,int y,int x,int v){grid[c*100+y*10+x]=(int8_t)v;};
+    auto cls=[](const Tile& t)->int {
+        if(t.kind==T_LOCKED) return 0;
+        if(t.kind==T_EMPTY) return 1;
+        if(t.kind==T_WEED) return 2;
+        if((t.kind==T_COOP || t.kind==T_PASTURE) && t.has_animal) return 10+int(t.what-GOOSE);
+        if(t.kind==T_COOP) return 8;
+        if(t.kind==T_PASTURE) return 9;
+        if(t.what<N_CROPS) return 3+int(t.what);
+        return 10+int(t.what-GOOSE);
+    };
+    auto tile=[&](const Tile& t,int day,int out[11]) {
+        for(int i=0;i<11;i++) out[i]=0;
+        out[0]=cls(t);
+        if(t.kind==T_PLANT) {
+            int age=day-t.planted_day, y=t.yield_units, fu=t.fertilized_until_day;
+            int first=CROPS[t.what].first_yield_day;
+            int maxday=CROPS[t.what].max_yield_day;
+            out[1]=std::min(age,31);out[2]=std::min(y,15);out[3]=t.watered_today;
+            out[4]=std::min<int>(t.consecutive_dry,3);out[5]=fu>=day;
+            out[6]=std::max(0,std::min(fu-day+1,3));out[8]=(y>0 && age>=first);
+            out[9]=std::max(0,std::min(first-age,15));
+            if(t.what==WHEAT || t.what==CARROT || t.what==MELON)
+                out[10]=((maxday+1)/2<=age && age<=maxday);
+        } else if((t.kind==T_COOP || t.kind==T_PASTURE) && t.has_animal) {
+            int age=day-t.planted_day, y=t.yield_units, ai=int(t.what-GOOSE);
+            int first=ANIMALS[ai].first_yield_day;
+            out[1]=std::min(age,31);out[2]=std::min(y,15);out[3]=t.fed_today;
+            out[4]=std::min<int>(t.consecutive_dry,3);out[5]=t.cared_today;
+            out[6]=t.fertilizer_available;out[7]=std::min<int>(t.pending_care_bonus,15);
+            out[8]=y>0;out[9]=std::max(0,std::min(first-age,15));
+        }
+    };
+    int vals[11];
+    for(int y=0;y<10;y++) for(int x=0;x<10;x++) {
+        tile(farm.tiles[y][x],st.day,vals);
+        for(int c=0;c<10;c++) setg(c,y,x,vals[c]);
+        setg(13,y,x,vals[10]);
+        tile(opp.tiles[y][x],st.day,vals);setg(12,y,x,vals[0]);
+    }
+    for(int u=0;u<farm.n_units;u++) {
+        int x=farm.pos_x[u],y=farm.pos_y[u];
+        int v=grid[10*100+y*10+x];
+        setg(10,y,x,std::min(v+1,15));
+    }
+    setg(11,4,4,1);setg(11,4,5,1);setg(11,5,4,1);setg(11,5,5,1);
+
+    int o=0;
+    glob[o+st.hour]=1;o+=24;glob[o+std::min(st.day,29)]=1;o+=30;
+    double money=farm.money, omoney=opp.money;
+    glob[o++]=float(std::log1p(std::max(money,0.0))/12.0);
+    glob[o++]=float(std::min(money,20000.0)/5000.0);
+    glob[o++]=float(std::log1p(std::max(omoney,0.0))/12.0);
+    glob[o++]=float((money-omoney)/20000.0);glob[o++]=float(st.step/720.0);
+    glob[o++]=float((st.day%3)/3.0);
+    for(int q=0;q<4;q++) glob[o+q]=q<farm.n_quadrants?1.0f:0.0f;o+=4;
+    glob[o++]=float(farm.hires_today/14.0);glob[o++]=float(farm.n_units/14.0);
+    glob[o++]=float(opp.n_units>0?(opp.n_units-1)/14.0:0.0);
+    for(int i=0;i<N_ITEMS;i++) {glob[o+i]=farm.shed[i]/20.0f;glob[o+N_ITEMS+i]=float(std::log1p(std::max<int>(farm.shed[i],0))/5.0);}
+    o+=2*N_ITEMS;
+    for(int i=0;i<N_CROPS;i++) glob[o+i]=farm.seeds[i]/5.0f;o+=N_CROPS;
+    for(int i=0;i<N_PRODUCTS;i++) {
+        const double base[9]={25,35,60,120,250,50,160,200,100};
+        glob[o+i]=float(st.market.prices[i]/base[i]);
+        glob[o+N_PRODUCTS+i]=float(std::max(-3.0,std::min(3.0,(st.market.inventory[i]-10000)/100.0)));
+    }
+    o+=2*N_PRODUCTS;
+    int shop_counts[8]={0};for(int i=0;i<st.n_shops;i++) shop_counts[st.shops[i]]++;
+    for(int i=0;i<8;i++) glob[o+i]=shop_counts[i]/2.0f;o+=8;
+    glob[o++]=st.n_shops/8.0f;glob[o++]=(st.n_shops && st.shops[st.n_shops-1]==7)?1.0f:0.0f;
+    glob[o++]=opp.n_quadrants/4.0f;
+    double carried[3]={0,0,0};
+    for(int u=0;u<farm.n_units;u++) for(int i=0;i<N_ITEMS;i++)
+        carried[i<N_CROPS?0:(i>=GOOSE?1:2)]+=farm.inv[u][i];
+    for(int i=0;i<3;i++) glob[o++]=float(carried[i]/20.0);
+    glob[o+std::max(0,std::min(style,31))]=1;o+=32;
+    for(int u=0;u<farm.n_units;u++) {
+        bool at=(farm.pos_x[u]==4||farm.pos_x[u]==5)&&(farm.pos_y[u]==4||farm.pos_y[u]==5);
+        for(int i=0;i<N_ITEMS;i++) {
+            glob[o+i]+=farm.inv[u][i]/10.0f;
+            if(at) glob[o+N_ITEMS+i]+=farm.inv[u][i]/10.0f;
+        }
+    }
+    o+=2*N_ITEMS;
+    *n_units=farm.n_units;
+    for(int u=0;u<farm.n_units;u++) {
+        units[u*15]=std::min(u,15);units[u*15+1]=farm.pos_x[u];units[u*15+2]=farm.pos_y[u];
+        for(int i=0;i<N_ITEMS;i++) units[u*15+3+i]=std::min<int>(farm.inv[u][i],99);
+    }
+}
+// Match dump.py's replay relabeling: flag unit actions that do not change the
+// observable farm/private state, applying units in their engine order.
+__declspec(dllexport) void bridge_noops(Bridge* p,int seat,const int* units,int n,int* out) {
+    Farm work=p->sim.st.farms[seat];
+    int demand[N_CROPS]={0};
+    for (int i=0;i<n;i++) if (units[3*i]==OP_PLANT && units[3*i+1]<N_CROPS)
+        demand[units[3*i+1]]++;
+    bool blocked[N_CROPS];
+    for (int c=0;c<N_CROPS;c++) blocked[c]=demand[c]>work.seeds[c];
+    for (int i=0;i<n;i++) {
+        UnitAction u={(uint8_t)units[3*i],(uint8_t)units[3*i+1],(int16_t)units[3*i+2]};
+        // The Python labeler deliberately retains movement tokens (including
+        // PASS), even when they leave the unit in the same place.
+        if (u.op<=OP_WEST) {
+            if (i<work.n_units) p->sim.apply_unit(work,i,u,p->sim.st.day);
+            out[i]=0;
+            continue;
+        }
+        if (u.op==OP_PLANT && u.arg<N_CROPS && blocked[u.arg]) {out[i]=1;continue;}
+        if (i>=work.n_units) {out[i]=1;continue;}
+        Farm before=work;
+        p->sim.apply_unit(work,i,u,p->sim.st.day);
+        out[i]=same_unit_state(before,work)?1:0;
+    }
 }
 // Four integer arrays: unit count and flattened [op,item,n] for each seat,
 // order count and flattened [op,item,n] for each seat.

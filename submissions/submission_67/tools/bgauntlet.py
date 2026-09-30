@@ -72,10 +72,58 @@ class _Vit:
         return self.ml                                  # Batcher._run calls units_logits first
 
 
+def _ebc():
+    """experiments/sub67_entitybc/entity_bc (worker-token / hybrid ViT builds), on sub 67's own feat"""
+    os.environ.setdefault('S67_SRC', os.path.join(S67, 'src'))
+    sys.path.insert(0, os.path.join(ROOT, 'experiments', 'sub67_entitybc'))
+    import entity_bc
+    return entity_bc
+
+
+class _Entity:
+    """entity_bc.Model behind the Batcher's trunk / units_logits / market_logits calls. The worker tokens need the
+    units, so the whole forward runs in units_logits; trunk only keeps the inputs. zm (market-head input of the rl
+    residual builds) is not used by these builds and is returned as zeros."""
+
+    def __init__(self, W):
+        import torch
+        W = dict(W)
+        c = dict(trunk='vit', d=W['trunk.pos'].shape[-1], heads=int(np.asarray(W.pop('heads'))),
+                 layers=len({k.split('.')[3] for k in W if k.startswith('trunk.enc.layers.')}),
+                 entities=bool(np.asarray(W.pop('entities'))), hybrid=bool(np.asarray(W.pop('hybrid', 0))),
+                 prev=0, temporal='none', L=1)
+        self.net = _ebc().Model(c, W['trunk.gproj.weight'].shape[1])
+        self.net.load_state_dict({k: torch.from_numpy(np.asarray(v, np.float32)) for k, v in W.items()})
+
+    def to(self, dev):
+        self.net.to(dev)
+        return self
+
+    def eval(self):
+        self.net.eval()
+        return self
+
+    def trunk(self, grid, glob):
+        import torch
+        self.x = (grid, glob)
+        b, w = len(grid), self.net.trunk.W
+        return grid.new_zeros((b, w, 1, 1), dtype=torch.float32), glob.new_zeros((b, w)), glob.new_zeros((b, 64))
+
+    def units_logits(self, h, pooled, gp, ut, units):
+        ul, self.ml, _ = self.net(*self.x, None, None, len(self.x[0]), 1, ut, units, None)
+        return ul
+
+    def market_logits(self, h, pooled, gp):
+        return self.ml
+
+
 def _net(name, weights):
     """train.Net (or the s67tx ViT) on the GPU with the build's weights (float16-rounded, as the build embeds them)"""
     if name not in _NETS:
         import torch
+        if 'entities' in weights:
+            _NETS[name] = _Entity(weights).to('cuda').eval()
+            return _NETS[name]
         if 'trunk.pos' in weights:
             _NETS[name] = _Vit(dict(weights)).to('cuda').eval()
             return _NETS[name]
@@ -190,6 +238,7 @@ def worker(jobs, threads, q, init=None):
     if not numpy_mode:
         import train  # noqa: F401  (before any build swaps sys.modules['feat'])
         _tx()         # the ViT builds' torch net, same reason
+        _ebc()        # the worker-token builds' torch net, same reason
     todo = list(jobs)
     lock = threading.Lock()
     batcher = Batcher(min(threads, len(todo)))

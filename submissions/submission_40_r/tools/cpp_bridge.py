@@ -59,6 +59,10 @@ class CppGame:
         self.lib.bridge_observe.restype = C.c_char_p
         ints = C.POINTER(C.c_int)
         self.lib.bridge_step.argtypes = [p, ints, C.c_int, ints, C.c_int, ints, C.c_int, ints, C.c_int]
+        self.lib.bridge_noops.argtypes = [p, C.c_int, ints, C.c_int, ints]
+        self.lib.bridge_encode.argtypes = [p, C.c_int, C.c_int, C.POINTER(C.c_int8),
+                                           C.POINTER(C.c_float), C.POINTER(C.c_int16),
+                                           C.POINTER(C.c_int)]
         self.handle = self.lib.bridge_create(int(seed))
         if not self.handle:
             raise RuntimeError("C++ game creation failed")
@@ -69,10 +73,29 @@ class CppGame:
     def observe(self, seat):
         return json.loads(self.lib.bridge_observe(self.handle, seat))
 
+    def encode_features(self, seat, style):
+        import numpy as np
+        grid = (C.c_int8 * 1400)()
+        glob = (C.c_float * 184)()
+        units = (C.c_int16 * (40 * 15))()
+        n_units = C.c_int()
+        self.lib.bridge_encode(self.handle, int(seat), int(style), grid, glob, units,
+                               C.byref(n_units))
+        g = np.ctypeslib.as_array(grid).reshape(14, 10, 10).copy()
+        v = np.ctypeslib.as_array(glob).copy()
+        u = np.ctypeslib.as_array(units)[:n_units.value * 15].reshape(n_units.value, 15).copy()
+        return g, v, u
+
     def step(self, left, right):
         u0, nu0, m0, nm0 = encode(left)
         u1, nu1, m1, nm1 = encode(right)
         self.lib.bridge_step(self.handle, u0, nu0, m0, nm0, u1, nu1, m1, nm1)
+
+    def noops(self, seat, action):
+        units, n, _, _ = encode(action)
+        out = (C.c_int * max(1, n))()
+        self.lib.bridge_noops(self.handle, int(seat), units, n, out)
+        return [bool(out[i]) for i in range(n)]
 
     def money(self, seat):
         return self.lib.bridge_money(self.handle, seat)
