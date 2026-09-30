@@ -8,14 +8,19 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+import replaylib as RL  # noqa: E402  (compacted .json.zst replays)
 sys.path.insert(0, str(ROOT / 'fastsim_cpp'))
 import export_trace as X  # noqa: E402
 
 
 def convert(path, out_dir):
-    opener = gzip.open if path.suffix == '.gz' else open
-    with opener(path, 'rt', encoding='utf-8') as stream:
-        replay = json.load(stream)
+    if path.suffix == '.zst':
+        replay = RL.load(path, full=True)
+    else:
+        opener = gzip.open if path.suffix == '.gz' else open
+        with opener(path, 'rt', encoding='utf-8') as stream:
+            replay = json.load(stream)
     steps = replay['steps']
     cfg = replay['configuration']
     seed = replay['info']['seed']

@@ -200,6 +200,13 @@ class Stub:
         return ul, ml
 
 
+def stub_members(ns, batcher, name):
+    """logit-ensemble builds (scratch/goal2800/build_ens.py) carry extra member nets _NET_<X> with WEIGHTS_<X>"""
+    for k in list(ns):
+        if k.startswith('_NET_') and 'WEIGHTS_' + k[5:] in ns:
+            ns[k] = Stub(batcher, name + '#' + k[5:], ns['WEIGHTS_' + k[5:]])
+
+
 def _play(job, batcher):
     a, b, seed = job
     t0 = time.time()
@@ -212,6 +219,7 @@ def _play(job, batcher):
             ns = f.__globals__
             if name.startswith('s67_') and 'WEIGHTS' in ns and '_NET' in ns and not os.environ.get('BG_NUMPY'):
                 ns['_NET'] = Stub(batcher, name, ns['WEIGHTS'])
+                stub_members(ns, batcher, name)
         m, d10, shops = GF.rollout(agents, seed)
         return dict(a=a, b=b, seed=seed, m=m, status=["DONE", "DONE"], d10=d10, shops=shops,
                     secs=round(time.time() - t0, 1), fast=1, batched=1)

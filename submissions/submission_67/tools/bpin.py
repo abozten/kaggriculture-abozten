@@ -22,7 +22,11 @@ def world(path):
         import replaylib   # slim cache keeps seat 0 tiles at t % 24 in {0, 23}: all the spawn diff needs
         d = replaylib.load(path)
         st, names = d['steps'], d['info']['TeamNames']
-        us = names.index(os.environ.get('BPIN_TEAM', 'abozten')); rival = 1 - us   # BPIN_TEAM: sit in another team's seat
+        us = names.index(os.environ.get('BPIN_TEAM', 'abozten')) if 'BPIN_SEATMAP' not in os.environ else None
+        if us is None:   # BPIN_SEATMAP: json {ep: {"seat_us": i}} -- a per-episode seat (e.g. opposite a top team)
+            sm = json.load(open(os.environ['BPIN_SEATMAP'], encoding='utf-8'))
+            us = int(sm[str(d['info']['EpisodeId'])]['seat_us'])
+        rival = 1 - us   # BPIN_TEAM: sit in another team's seat
         spawns = {}
         for t in range(24, len(st), 24):
             a, b = st[t - 1][0]['observation']['farms'][rival]['tiles'], st[t][0]['observation']['farms'][rival]['tiles']
@@ -82,6 +86,7 @@ def _play(job, batcher):
         ns = ag.__globals__
         if 'WEIGHTS' in ns and '_NET' in ns and not os.environ.get('BG_NUMPY'):
             ns['_NET'] = BG.Stub(batcher, name, ns['WEIGHTS'])
+            BG.stub_members(ns, batcher, name)
         _TLS.ctx = dict(us=us, shops=w['shops'], spawns=w['spawns'], calls=0, day=0)
         state, env = fastsim.new_state(w['seed'], 720)
         for t in range(1, 720):

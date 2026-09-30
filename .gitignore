@@ -46,3 +46,4 @@ experiments/akamai6coremachine/*
 *.ckpt
 *.csv
 main.py
+*.zst
