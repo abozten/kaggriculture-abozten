@@ -22,7 +22,7 @@ def world(path):
         import replaylib   # slim cache keeps seat 0 tiles at t % 24 in {0, 23}: all the spawn diff needs
         d = replaylib.load(path)
         st, names = d['steps'], d['info']['TeamNames']
-        us = names.index('abozten'); rival = 1 - us
+        us = names.index(os.environ.get('BPIN_TEAM', 'abozten')); rival = 1 - us   # BPIN_TEAM: sit in another team's seat
         spawns = {}
         for t in range(24, len(st), 24):
             a, b = st[t - 1][0]['observation']['farms'][rival]['tiles'], st[t][0]['observation']['farms'][rival]['tiles']
@@ -117,8 +117,12 @@ def main():
             r = json.loads(line)
             if 'error' not in r:
                 done.add((r['a'], r['seed']))
-    jobs = [(v, os.path.abspath(os.path.join(rdir, f'episode-{e}-replay.json')), e) for e in eps for v in vs
-            if (v, e) not in done]
+    if rdir == 'find':   # resolve every episode anywhere in the repo
+        import replaylib
+        path = lambda e: os.path.abspath(str(replaylib.find(e)))
+    else:
+        path = lambda e: os.path.abspath(os.path.join(rdir, f'episode-{e}-replay.json'))
+    jobs = [(v, path(e), e) for e in eps for v in vs if (v, e) not in done]
     BG.run_jobs(jobs, out, procs, threads, ' pinned', init='bpin:init')
 
 
